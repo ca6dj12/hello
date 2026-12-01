@@ -37,6 +37,16 @@
   const esc = (s) => String(s === undefined || s === null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   // "23000" · "23,000원" → "23,000". 비었거나 숫자가 아니면 ''
   const fmt = (v) => { const n = Number(String(v || '').replace(/[^\d]/g, '')); return String(v || '').replace(/[^\d]/g, '') === '' ? '' : n.toLocaleString('en-US'); };
+  const sameName = (a, b) => !!String(a || '').trim() && String(a || '').replace(/\s+/g, '') === String(b || '').replace(/\s+/g, '');
+  // 새로 넣은 메뉴 중 같은 구역의 기본 메뉴와 이름이 같은 것 (손님 화면에는 기본 메뉴만 나온다)
+  const dupOf = (g, r) => (r.added ? g.rows.find((o) => !o.added && sameName(o.ko, r.ko)) : null);
+  function dupMessage() {
+    for (const g of model.groups) for (const r of g.rows) {
+      const d = dupOf(g, r);
+      if (d) return '"' + d.ko + '" 이(가) 이미 메뉴에 있어요. 빨간 안내가 붙은 새 메뉴 칸을 삭제하고 저장해 주세요.';
+    }
+    return '';
+  }
   const rid = () => 'x-' + Math.random().toString(36).slice(2, 9).replace(/[^a-z0-9]/g, '0').padEnd(6, '0');
 
   let key = '';
@@ -306,7 +316,9 @@
         const at = ' data-g="' + gi + '" data-r="' + ri + '" data-id="' + esc(r.id) + '"';
         h += '<div class="card row' + (r.soldOut ? ' is-sold' : '') + (r.hidden ? ' is-hidden' : '') + (r.added ? ' is-added' : '') + '"' + at + '>';
         if (r.added) {
+          const dup = dupOf(g, r);
           h += '<p class="added-tag">새로 넣은 메뉴</p>' +
+            (dup ? '<p class="dup">이미 있는 메뉴("' + esc(dup.ko) + '")와 이름이 같아요. 손님 화면에는 기존 메뉴만 나오니 이 칸은 삭제하고, 가격 · 사진 · 설명은 기존 메뉴에서 고쳐 주세요.</p>' : '') +
             '<label class="txt"><span>이름 (한국어)</span><input type="text" data-f="ko" maxlength="40" value="' + esc(r.ko) + '"></label>' +
             '<label class="txt"><span>이름 (영어)</span><input type="text" data-f="en" maxlength="60" value="' + esc(r.en) + '"></label>' +
             '<label class="txt"><span>설명 (선택 · 있으면 손님이 눌러서 볼 수 있어요)</span><textarea data-f="about" maxlength="300" rows="2">' + esc(r.about) + '</textarea></label>' +
@@ -477,6 +489,8 @@
     const nameless = (data.extra || []).some((x) => !String(x.ko || '').trim() && !String(x.en || '').trim());
     if (nameless) { setDirty(true, '새 메뉴에 이름을 넣어 주세요.'); return; }
     if (model.groups.some((g) => g.rows.some((r) => !r.added && !String(r.ko || '').trim()))) { setDirty(true, '메뉴 이름을 비울 수 없어요. (빼려면 숨김을 켜 주세요)'); return; }
+    const dup = dupMessage();
+    if (dup) { render(); setDirty(true, dup); const el = document.querySelector('.card .dup'); if (el) el.scrollIntoView({ block: 'center', behavior: 'smooth' }); return; }
     const bad = infoProblem();
     if (bad) { setDirty(true, bad); updatePreview(); $('sec-info').scrollIntoView({ block: 'start', behavior: 'smooth' }); return; }
     $('save').disabled = true; $('barMsg').textContent = '저장하는 중…';
@@ -520,7 +534,7 @@
       model = build(res.body);
       $('login').hidden = true; $('editor').hidden = false; $('bar').hidden = false;
       replay($('editor'), 'entering', 1600);   // 구역들이 차례로 떠오름 (그 뒤 다시 그릴 때는 안 움직임)
-      render(); setDirty(false);
+      render(); setDirty(false, dupMessage());   // 같은 이름의 메뉴가 두 개면 들어오자마자 알려 준다
     } catch (e) { showLogin('인터넷 연결을 확인해 주세요.'); }
   }
   $('login').addEventListener('submit', (e) => { e.preventDefault(); key = $('pw').value; enter(); });

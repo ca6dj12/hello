@@ -559,7 +559,8 @@ window.DS_DATA = {
         "ko": "바질 치즈 미니피자",
         "en": "Basil Cheese Mini Pizza",
         "zh": "罗勒芝士迷你披萨",
-        "ja": "バジルチーズミニピザ", "id": "basil-cheese-mini-pizza", "new": true
+        "ja": "バジルチーズミニピザ", "id": "basil-cheese-mini-pizza", "new": true,
+        "p": "8,000"
       }
     ],
     "cocktails": [
@@ -1485,16 +1486,16 @@ window.DS_DATA = {
       "region": null,
       "abv": null,
       "about": {
-        "ko": "치즈를 듬뿍 올리고 바질을 뿌려 구운 미니 피자.",
-        "en": "A mini pizza baked with plenty of cheese and a scattering of basil.",
-        "zh": "铺满芝士、撒上罗勒烤制的迷你披萨。",
-        "ja": "チーズをたっぷりのせ、バジルを散らして焼き上げたミニピザ。"
+        "ko": "바질페스토와 네 가지 치즈(모짜렐라 · 체다 · 고다 · 탈레지오)로 구운 미니 피자.",
+        "en": "A mini pizza baked with basil pesto and four cheeses: mozzarella, cheddar, gouda and taleggio.",
+        "zh": "用罗勒青酱和四种芝士（马苏里拉、切达、高达、塔雷吉欧）烤制的迷你披萨。",
+        "ja": "バジルペーストと4種のチーズ（モッツァレラ・チェダー・ゴーダ・タレッジョ）で焼き上げたミニピザ。"
       },
       "plate": {
-        "ko": "미니 피자 · 치즈 · 바질",
-        "en": "Mini pizza, cheese, basil",
-        "zh": "迷你披萨 · 芝士 · 罗勒",
-        "ja": "ミニピザ · チーズ · バジル"
+        "ko": "바질페스토 · 모짜렐라 · 체다 · 고다 · 탈레지오",
+        "en": "Basil pesto, mozzarella, cheddar, gouda, taleggio",
+        "zh": "罗勒青酱 · 马苏里拉 · 切达 · 高达 · 塔雷吉欧",
+        "ja": "バジルペースト · モッツァレラ · チェダー · ゴーダ · タレッジョ"
       },
       "scene": true,
       "photo": "img/menu/basil-cheese-mini-pizza.webp",

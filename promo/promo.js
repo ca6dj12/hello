@@ -166,8 +166,10 @@
       const list = sec === 'final' ? m.final.items
         : sec.indexOf('whisky:') === 0 ? (m.whisky.find((w) => w.sin === sec.slice(7)) || {}).items
         : ['cocktails', 'bites', 'beverages'].includes(sec) ? m[sec] : null;
-      if (!Array.isArray(list) || !x.id || list.some((it) => it.id === x.id)) return;
-      list.push({ id: x.id, ko: x.ko || x.en, en: x.en || x.ko, about: x.about, soldOut: x.soldOut, hidden: x.hidden, new: x.new });
+      // 기본 메뉴(data.js)에 같은 이름이 이미 있으면 두 번 나오지 않게 건너뛴다
+      const same = (a, b) => !!a && !!b && String(a).replace(/\s+/g, '') === String(b).replace(/\s+/g, '');
+      if (!Array.isArray(list) || !x.id || list.some((it) => it.id === x.id || (!it.added && same(it.ko, x.ko)))) return;
+      list.push({ id: x.id, ko: x.ko || x.en, en: x.en || x.ko, about: x.about, soldOut: x.soldOut, hidden: x.hidden, new: x.new, added: true });
       if (x.photo) D.details[x.id] = { photo: x.photo, scene: true, photoCredit: null };
     });
     // 가게 정보: 영업 요일 · 시간 · 라스트오더 · 공지 · 연락처 (비운 연락처는 화면에서 빠진다)

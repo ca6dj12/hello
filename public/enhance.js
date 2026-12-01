@@ -21,7 +21,7 @@
     return;
   }
 
-  const VERSION = '2026-12-01a';
+  const VERSION = '2026-12-01b';
   const DATA = window.DS_DATA;
   const I18N = window.DS_I18N;
   const QUIZ = window.DS_QUIZ;
@@ -531,6 +531,7 @@
   /* 사장님이 /admin 에서 고친 것(품절 · 가격 · 숨김 · NEW · 이름 · 설명 · 사진 · 새 메뉴)을 data.js 위에 덮는다.
      첫 화면을 막지 않게 따로 받아 두고, 메뉴판을 열 때는 1.5초까지만 기다린다. 못 받으면 data.js 그대로. */
   const SIG_FLAGS = {};   // 시그니처 일곱 잔의 품절 · NEW: { 교: { soldOut, new } }
+  const sameName = (a, b) => !!a && !!b && String(a).replace(/\s+/g, '') === String(b).replace(/\s+/g, '');
   const LIVE_KEYS = ['g', 'b', 'p', 'soldOut', 'hidden', 'new'];
   function applyLive(live) {
     const d = live && live.data;
@@ -554,7 +555,8 @@
       const list = sec === 'final' ? m.final.items
         : sec.indexOf('whisky:') === 0 ? (m.whisky.find((w) => w.sin === sec.slice(7)) || {}).items
         : ['cocktails', 'bites', 'beverages'].includes(sec) ? m[sec] : null;
-      if (!Array.isArray(list) || !x.id || list.some((it) => it.id === x.id)) return;
+      // 기본 메뉴(data.js)에 같은 이름이 이미 있으면 두 번 나오지 않게 건너뛴다 (관리 화면에 "삭제해 주세요" 안내가 뜬다)
+      if (!Array.isArray(list) || !x.id || list.some((it) => it.id === x.id || (!it.added && sameName(it.ko, x.ko)))) return;
       list.push({ id: x.id, ko: x.ko || x.en, en: x.en || x.ko, g: x.g, b: x.b, p: x.p,
         soldOut: x.soldOut, hidden: x.hidden, new: x.new, added: true });
       if (x.about || x.photo) DATA.details[x.id] = { kind: null, region: null, abv: null, about: x.about || null, photo: x.photo || null, scene: !!x.photo, photoCredit: null };

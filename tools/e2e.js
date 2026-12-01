@@ -882,6 +882,66 @@ async function adminPhotos(browser, base) {
   LIVE = { v: 0, at: null, data: null };
 }
 
+/* 사장님이 /admin 에서 이미 있는 메뉴와 같은 이름의 새 메뉴를 넣었을 때 (2026-12-01 실제 저장 내용 그대로):
+   손님 화면에는 한 번만 나오고, 관리 화면은 그 칸을 지우라고 알려 주며 지우기 전엔 저장하지 않는다 */
+async function duplicateMenu(browser, base) {
+  console.log('\n■ 같은 이름의 새 메뉴 (바질 치즈 미니피자 두 번)');
+  const REAL = { extra: [{ p: '12,000', en: 'Non-Alcohol Highball', id: 'x-z7tz4pv', ko: '논알콜 하이볼', section: 'cocktails' },
+    { p: '8,000', en: 'Basil Cheese Mini Pizza', id: 'x-dejw56n', ko: '바질 치즈 미니피자', new: true, about: { ko: '바질페스토 · 모짜렐라 · 체다 · 고다 · 탈레지오' }, section: 'bites' }],
+    items: { cheesecake: { new: false }, 'octomore-16-3': { g: '77,000' } } };
+  LIVE = { v: 7, at: new Date().toISOString(), data: REAL }; ADMIN_POSTS.length = 0;
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ko-KR' });
+  const g = await ctx.newPage();
+  await g.goto(base + '#menu', { waitUntil: 'networkidle' });
+  await g.waitForSelector('#dsMenu.open', { timeout: 5000 });
+  const m = await g.evaluate(() => {
+    const rows = [...document.querySelectorAll('#dsMenu .ds-row')];
+    const pizza = rows.filter((r) => /바질 치즈 미니피자/.test(r.textContent));
+    const hb = rows.find((r) => /논알콜 하이볼/.test(r.textContent));
+    return { pizzas: pizza.length, price: pizza[0] && pizza[0].querySelector('.ds-row-price').textContent, photo: !!(pizza[0] && pizza[0].querySelector('img.ds-thumb')),
+      highball: hb ? hb.querySelector('.ds-row-price').textContent : null };
+  });
+  check(m.pizzas === 1 && m.price === '8,000' && m.photo && m.highball === '12,000', '손님 메뉴판: 미니피자는 한 번만 (사진 · 8,000원), 새로 넣은 논알콜 하이볼은 그대로', m);
+  // 1층 배너 사이트도
+  await ctx.route(PROMO_BASE + '**', async (route) => {
+    const u = new URL(route.request().url());
+    if (u.pathname === '/api/track') return route.fulfill({ status: 204, body: '' });
+    if (u.pathname === '/api/menu') return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(LIVE) });
+    const file = path.join(PUBLIC, decodeURIComponent(u.pathname));
+    if (!file.startsWith(PUBLIC) || !fs.existsSync(file)) return route.fulfill({ status: 404, body: '' });
+    return route.fulfill({ status: 200, contentType: TYPES[path.extname(file)] || 'application/octet-stream', body: fs.readFileSync(file) });
+  });
+  const pr = await ctx.newPage();
+  await pr.goto(base + 'promo/index.html', { waitUntil: 'networkidle' });
+  await pr.waitForFunction(() => [...document.querySelectorAll('#cat-cocktails .lb-item')].some((b) => /논알콜 하이볼/.test(b.textContent)), null, { timeout: 5000 }).catch(() => {});
+  const pm = await pr.evaluate(() => ({ bites: [...document.querySelectorAll('#cat-bites .lb-item')].map((b) => b.querySelector('.lb-item-name, h4, strong') ? b.querySelector('.lb-item-name, h4, strong').textContent : b.textContent.trim().slice(0, 20)),
+    pizzas: [...document.querySelectorAll('#cat-bites .lb-item')].filter((b) => /바질 치즈 미니피자/.test(b.textContent)).length,
+    highball: [...document.querySelectorAll('#cat-cocktails .lb-item')].some((b) => /논알콜 하이볼/.test(b.textContent)) }));
+  check(pm.pizzas === 1 && pm.highball, '배너 사이트: 미니피자는 한 번만, 논알콜 하이볼은 나옴', pm);
+  await ctx.close();
+  // 관리 화면
+  const a = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ko-KR', isMobile: true, hasTouch: true });
+  const page = await a.newPage();
+  page.on('dialog', (d) => d.accept());
+  await page.goto(base + 'admin.html', { waitUntil: 'networkidle' });
+  await page.fill('#pw', ADMIN_KEY); await page.click('#login button');
+  await page.waitForSelector('#editor:not([hidden])', { timeout: 5000 });
+  const first = await page.evaluate(() => ({ bar: document.getElementById('barMsg').textContent, dups: [...document.querySelectorAll('.card.is-added .dup')].map((d) => d.closest('.card').querySelector('[data-f="ko"]').value) }));
+  check(/"바질 치즈 미니피자" 이\(가\) 이미 메뉴에 있어요/.test(first.bar) && JSON.stringify(first.dups) === '["바질 치즈 미니피자"]', '관리 화면: 들어가자마자 겹친 메뉴를 알려 주고 그 칸에 빨간 안내', first);
+  await page.locator('.card.row[data-id="lagavulin-16"] .tg-sold').click();
+  await page.click('#save'); await page.waitForTimeout(200);
+  check(!ADMIN_POSTS.some((p) => p.action === 'save') && /이미 메뉴에 있어요/.test(await page.textContent('#barMsg')), '겹친 칸을 지우기 전엔 저장하지 않음');
+  await page.locator('.card.is-added', { has: page.locator('.dup') }).locator('[data-act="del"]').click();
+  await page.waitForTimeout(400);
+  await page.click('#save');
+  await page.waitForFunction(() => /저장했어요/.test(document.getElementById('barMsg').textContent), null, { timeout: 5000 }).catch(() => {});
+  const saved = (ADMIN_POSTS.filter((p) => p.action === 'save').pop() || {}).data || {};
+  check(Array.isArray(saved.extra) && saved.extra.length === 1 && saved.extra[0].ko === '논알콜 하이볼' && saved.items && saved.items['lagavulin-16'].soldOut === true && saved.items['octomore-16-3'].g === '77,000',
+    '겹친 칸을 지우고 저장: 논알콜 하이볼 · 다른 고침은 그대로', saved);
+  await a.close();
+  LIVE = { v: 0, at: null, data: null };
+}
+
 /* 중국어(간체) · 일본어: 폰 언어가 그 언어면 그 언어로 시작하고, 질문 → 결과 → 시그니처 → 메뉴까지 한글이 남지 않아야 한다 */
 const ZH = { name: '中文', ko: '중국어', code: 'zh', locale: 'zh-CN', html: 'zh-Hans', start: '点击开始', title: /七宗罪/, font: /PingFang SC/,
   text: /[\u4e00-\u9fff]/, run: /[\u4e00-\u9fff]{8,}/, sins: '傲慢 嫉妒 暴怒 懒惰 贪婪 暴食 色欲', drink: /之酒$/, won: '16,000韩元', love: '恋爱',
@@ -1329,6 +1389,7 @@ let SIGNATURE_EN = {};
     if (!TARGET) await collect(browser, base);   // 로컬 서버가 /api/track 을 대신 받는 검사라 로컬에서만
     if (!TARGET) await admin(browser, base);     // 마찬가지로 /api/menu 를 로컬 서버가 대신 받는다
     if (!TARGET) await adminPhotos(browser, base);   // 메뉴 사진 올리기 · 이름 · 설명 고치기
+    if (!TARGET) await duplicateMenu(browser, base); // 이미 있는 메뉴와 같은 이름의 새 메뉴
     await reducedMotion(browser, base);
     if (!TARGET) await promoSite(browser, base); // 방문 기록 · 그림을 로컬로 돌려서 하는 검사라 로컬에서만
     if (!TARGET) await shopInfo(browser, base);  // /admin 에서 고친 가게 정보가 배너 사이트에 나오는지
