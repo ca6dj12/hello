@@ -21,7 +21,7 @@ function fakeRes() {
     setHeader(k, v) { this.headers[k] = v; },
     status(c) { this.code = c; return this; },
     json(o) { this.body = o; return this; },
-    end() { return this; }
+    end(b) { this.sent = b; return this; }
   };
 }
 
@@ -260,6 +260,44 @@ function fakeRes() {
   await bad({ info: { email: 'not-an-email' } }, '이메일 꼴이 틀림 → 400');
   await bad({ info: 'x' }, '가게 정보가 객체가 아님 → 400');
   check(JSON.stringify(menu.validate({ info: {} })) === '{}' && JSON.stringify(menu.validate({ info: { notice: { ko: 'x'.repeat(500) } } }).info.notice.ko.length) === '120', '빈 가게 정보는 저장 안 함 · 공지는 120자까지');
+
+  // 메뉴 사진 올리기 (관리 화면이 폰에서 900×900 으로 줄여 base64 로 보낸다) → api/photo.js 가 내준다
+  const photoApi = require(path.join(ROOT, 'api', 'photo.js'));
+  const pcall = async (id) => { const r = fakeRes(); await photoApi({ method: 'GET', query: { id }, headers: {} }, r); return r; };
+  const JPG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(200, 7)]);
+  const WEBP = Buffer.concat([Buffer.from('RIFF'), Buffer.from([0, 1, 0, 0]), Buffer.from('WEBPVP8 '), Buffer.alloc(200, 3)]);
+  const up = (type, buf, h) => mcall('POST', { action: 'photo', type, data: buf.toString('base64') }, h === undefined ? KEY : h);
+  check((await up('image/jpeg', JPG, {})).code === 401, '사진 올리기도 비밀번호가 있어야 (401)');
+  const p1 = await up('image/jpeg', JPG);
+  check(p1.code === 200 && /^api\/photo\?id=[0-9a-f]{16}$/.test(p1.body.photo), '사진 올리기 → api/photo?id=… 주소', p1.body);
+  check((await up('image/jpeg', JPG)).body.photo === p1.body.photo, '같은 사진은 같은 주소 (한 번만 담김)');
+  const p2 = await up('image/webp', WEBP);
+  check(p2.code === 200 && p2.body.photo !== p1.body.photo, 'webp 도 받음', p2.body);
+  check((await up('image/png', JPG)).code === 400, '꼴과 파일 머리가 다르면 → 400');
+  check((await up('image/gif', JPG)).code === 400, 'jpeg · png · webp 만 받음 → 400');
+  check((await up('image/jpeg', Buffer.concat([JPG, Buffer.alloc(1600000)]))).code === 413, '너무 큰 사진 → 413');
+  const got = await pcall(p1.body.photo.slice(-16));
+  check(got.code === 200 && got.headers['Content-Type'] === 'image/jpeg' && Buffer.isBuffer(got.sent) && got.sent.equals(JPG) && /immutable/.test(got.headers['Cache-Control']),
+    '사진 주소(GET /api/photo) → 올린 그대로 · 오래 캐시', { code: got.code, h: got.headers });
+  check((await pcall('0123456789abcdef')).code === 404 && (await pcall('../etc/passwd')).code === 404, '없는 사진 · 이상한 id → 404');
+  // 메뉴 이름 · 설명 · 사진 고치기
+  const ITEMS = { cracker: { ko: '트러플 크래커', about: '', photo: p1.body.photo }, cheesecake: { about: '  뉴욕 치즈케이크  ' }, 'sig:교': { ko: 'x', photo: p1.body.photo, soldOut: true } };
+  const sp = await mcall('POST', { action: 'save', data: { items: ITEMS, extra: [{ id: 'x-pz01', section: 'bites', ko: '피자', photo: p2.body.photo }] } }, KEY);
+  const spd = (sp.body && sp.body.data) || { items: {}, extra: [] };
+  check(sp.code === 200 && spd.items.cracker.ko === '트러플 크래커' && spd.items.cracker.about === '' && spd.items.cracker.photo === p1.body.photo && spd.items.cheesecake.about === '뉴욕 치즈케이크',
+    '메뉴 이름 · 설명(빈 설명 = 숨김) · 사진 저장', spd.items);
+  check(JSON.stringify(spd.items['sig:교']) === '{"soldOut":true}', '시그니처 잔은 이름 · 사진을 받지 않음', spd.items['sig:교']);
+  check(spd.extra[0] && spd.extra[0].photo === p2.body.photo, '새 메뉴에도 사진', spd.extra);
+  await bad({ items: { cracker: { photo: 'javascript:alert(1)' } } }, '사진 주소가 이 서버 꼴이 아님 → 400');
+  await bad({ items: { cracker: { photo: 'https://evil.example/x.jpg' } } }, '다른 사이트 사진 주소 → 400');
+  await bad({ extra: [{ id: 'x-pz01', section: 'bites', ko: '피자', photo: 'api/photo?id=zz' }] }, '새 메뉴의 이상한 사진 주소 → 400');
+  // 사진이 쌓이면: 일주일 지났고 지금 · 바로 전 저장에 안 쓰는 사진만 지움
+  const sqlT = { query: async (t, p) => (await pg.query(t, p || [])).rows };
+  await pg.query("insert into deadly_sins_photo (id, type, data, created_at) values ('00000000000000aa', 'image/jpeg', 'x', now() - interval '30 days')");
+  await pg.query("update deadly_sins_photo set created_at = now() - interval '30 days' where id = $1", [p1.body.photo.slice(-16)]);
+  await menu.prunePhotos(sqlT, 1);
+  const left = (await pg.query('select id from deadly_sins_photo order by id')).rows.map((r) => r.id);
+  check(!left.includes('00000000000000aa') && left.includes(p1.body.photo.slice(-16)) && left.includes(p2.body.photo.slice(-16)), '오래되고 안 쓰는 사진만 정리 (쓰는 사진 · 새 사진은 그대로)', left);
 
   // 틀린 비밀번호를 계속 넣으면 그 IP 는 잠시 막힘 (맞는 비밀번호도)
   for (let i = 0; i < 10; i++) await mcall('POST', { action: 'check' }, { 'x-admin-key': 'guess' + i, 'x-real-ip': '9.9.9.9' });

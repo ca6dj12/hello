@@ -16,6 +16,7 @@
    ============================================================= */
 'use strict';
 const http = require('http');
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const { chromium } = require('playwright-core');
@@ -35,6 +36,12 @@ const ORDER_CALLS = [];
 const ADMIN_KEY = 'test-key';
 let LIVE = { v: 0, at: null, data: null };
 const ADMIN_POSTS = [];
+const PHOTOS = {};   // 로컬 서버가 받은 메뉴 사진 (/api/menu 의 action "photo" → /api/photo?id=…)
+const photoReply = (req, res) => {
+  const id = new URL(req.url, 'http://x').searchParams.get('id'), p = PHOTOS[id];
+  if (!p) { res.writeHead(404); res.end(); return; }
+  res.writeHead(200, { 'Content-Type': p.type, 'Access-Control-Allow-Origin': '*' }); res.end(p.buf);
+};
 function serve() {
   return new Promise((resolve) => {
     const srv = http.createServer((req, res) => {
@@ -47,11 +54,17 @@ function serve() {
           if (req.headers['x-admin-key'] !== ADMIN_KEY) return json(401, { error: 'wrong-password' });
           let d = {}; try { d = JSON.parse(body); } catch (e) { return json(400, {}); }
           ADMIN_POSTS.push(d);
+          if (d.action === 'photo') {
+            const buf = Buffer.from(String(d.data || ''), 'base64'), id = crypto.createHash('sha256').update(buf).digest('hex').slice(0, 16);
+            PHOTOS[id] = { type: d.type, buf };
+            return json(200, { ok: true, photo: 'api/photo?id=' + id });
+          }
           if (d.action === 'save') LIVE = { v: LIVE.v + 1, at: new Date().toISOString(), data: d.data };
           return json(200, Object.assign({ ok: true }, LIVE));
         });
         return;
       }
+      if (req.url.split('?')[0] === '/api/photo') return photoReply(req, res);
       if (req.url.split('?')[0] === '/api/track') {
         let body = '';
         req.on('data', (c) => { body += c; });
@@ -326,8 +339,8 @@ async function run(browser, base, lang) {
   await page.waitForTimeout(400);
   check(!(await page.$('#dsItem')), '상세 닫기 버튼');
 
-  check(await page.evaluate(() => [...document.querySelectorAll('#dsMenu .ds-new')].map((b) => b.closest('[data-id]').getAttribute('data-id')).join()) === 'cheesecake',
-    '새 메뉴(치즈케이크)에 NEW 표시');
+  check(await page.evaluate(() => [...document.querySelectorAll('#dsMenu .ds-new')].map((b) => b.closest('[data-id]').getAttribute('data-id')).join()) === 'cheesecake,basil-cheese-mini-pizza',
+    '새 메뉴(치즈케이크 · 바질 치즈 미니피자)에 NEW 표시');
   // 안주: 매장 사진(꽉 찬 장면) + 구성 + 가격, 위스키용 안내 문구는 없음
   await page.click('#dsMenu button[data-id="cherry-yogurt-pudding"]');
   await page.waitForSelector('#dsItem.open', { timeout: 3000 });
@@ -746,6 +759,129 @@ async function admin(browser, base) {
   LIVE = { v: 0, at: null, data: null };
 }
 
+/* 사장님이 /admin 에서 메뉴 사진을 올리고 이름 · 설명을 고치면 손님 메뉴판(테이블 QR) · 1층 배너 사이트에 나오는지 */
+async function adminPhotos(browser, base) {
+  console.log('\n■ 메뉴 사진 · 이름 · 설명 고치기 (/admin)');
+  LIVE = { v: 0, at: null, data: null }; ADMIN_POSTS.length = 0;
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ko-KR', isMobile: true, hasTouch: true });
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(String(e).slice(0, 160)));
+  page.on('dialog', (d) => d.accept());
+  await page.goto(base + 'admin.html', { waitUntil: 'networkidle' });
+  await page.fill('#pw', ADMIN_KEY); await page.click('#login button');
+  await page.waitForSelector('#editor:not([hidden])', { timeout: 5000 });
+  const card = (ko) => page.locator('.card.row', { has: page.locator('.name', { hasText: ko }) }).first();
+  const cracker = card('크래커');
+  const before = await cracker.evaluate((c) => ({ thumb: (c.querySelector('.thumb img') || {}).src || '', open: c.querySelector('details.edit').open,
+    pizza: !!document.querySelector('.card.row .thumb img[src$="basil-cheese-mini-pizza.webp"]') }));
+  check(/img\/menu\/cracker\.webp$/.test(before.thumb) && !before.open && before.pizza, '메뉴 카드에 지금 사진 (바질 치즈 미니피자도) · 고치기 칸은 접혀 있음', before);
+  // 사진 바꾸기: 세로로 긴 사진을 골라도 정사각형으로 잘라 올린다
+  await cracker.locator('details.edit summary').click();
+  const chooser = page.waitForEvent('filechooser');
+  await cracker.locator('[data-act="photo"]').click();
+  await (await chooser).setFiles(path.join(__dirname, '..', 'photos', 'src', 'basil-cheese-mini-pizza.webp'));
+  await page.waitForFunction(() => /사진을 올렸어요/.test(document.getElementById('barMsg').textContent), null, { timeout: 8000 }).catch(() => {});
+  const upload = ADMIN_POSTS.filter((p) => p.action === 'photo').pop() || {};
+  const sent = upload.data ? await page.evaluate(async ([type, b64]) => { const b = await (await fetch('data:' + type + ';base64,' + b64)).blob(); const bmp = await createImageBitmap(b); return { w: bmp.width, h: bmp.height, kb: Math.round(b.size / 1024) }; }, [upload.type, upload.data]) : null;
+  check(sent && sent.w === 900 && sent.h === 900 && sent.kb < 600 && /^image\/(webp|jpeg)$/.test(upload.type), '고른 사진은 900×900 으로 줄여서 올림', [upload.type, sent]);
+  const after = await cracker.evaluate((c) => { const i = c.querySelector('.ph-img img'); return { src: i && i.getAttribute('src'), w: i && i.naturalWidth, thumb: c.querySelector('.thumb img').getAttribute('src'),
+    reset: (c.querySelector('[data-act="photo-reset"]') || {}).textContent, msg: document.getElementById('barMsg').textContent, save: !document.getElementById('save').disabled }; });
+  check(/^api\/photo\?id=[0-9a-f]{16}$/.test(after.src) && after.thumb === after.src && after.reset === '원래 사진으로' && /저장하기를 눌러야/.test(after.msg) && after.save,
+    '올린 사진이 카드에 바로 보임 · "원래 사진으로" · 저장해야 반영된다는 안내', after);
+  const photo = after.src;
+  // 이름 · 설명 고치기
+  await cracker.locator('[data-f="ko"]').fill('트러플 크래커 플레이트');
+  await cracker.locator('[data-f="about"]').fill('트러플 크래커에 블루베리 크림. 둘이 나눠 먹기 좋아요.');
+  check(await cracker.locator('.name-ko').textContent() === '트러플 크래커 플레이트', '이름을 고치면 카드 제목도 바로 바뀜');
+  // 이름을 비우면 저장하지 않음
+  const pizza = page.locator('.card.row[data-id="basil-cheese-mini-pizza"]');
+  await pizza.locator('details.edit summary').click();
+  await pizza.locator('[data-f="ko"]').fill('');
+  await page.click('#save'); await page.waitForTimeout(200);
+  check(/이름을 비울 수 없어요/.test(await page.textContent('#barMsg')) && !ADMIN_POSTS.some((p) => p.action === 'save'), '메뉴 이름을 비우면 저장하지 않고 알려 줌', await page.textContent('#barMsg'));
+  await pizza.locator('[data-f="ko"]').fill('바질 치즈 미니피자');
+  await pizza.locator('[data-f="p"]').fill('12000');
+  // 새 메뉴에도 사진
+  await page.click('.add:has-text("안주에 새 메뉴 추가")');
+  const added = page.locator('.card.is-added').last();
+  await added.locator('[data-f="ko"]').fill('감자튀김');
+  const chooser2 = page.waitForEvent('filechooser');
+  await added.locator('[data-act="photo"]').click();
+  await (await chooser2).setFiles(path.join(__dirname, '..', 'public', 'img', 'menu', 'cheesecake.webp'));
+  await page.waitForFunction(() => document.querySelectorAll('.card.is-added .ph-img img[src^="api/photo"]').length === 1, null, { timeout: 8000 }).catch(() => {});
+  await page.click('#save');
+  await page.waitForFunction(() => /저장했어요/.test(document.getElementById('barMsg').textContent), null, { timeout: 5000 }).catch(() => {});
+  const saved = (ADMIN_POSTS.filter((p) => p.action === 'save').pop() || {}).data || {};
+  check(JSON.stringify((saved.items || {}).cracker) === JSON.stringify({ ko: '트러플 크래커 플레이트', about: '트러플 크래커에 블루베리 크림. 둘이 나눠 먹기 좋아요.', photo }) &&
+    JSON.stringify((saved.items || {})['basil-cheese-mini-pizza']) === JSON.stringify({ p: '12,000' }),
+    '저장: 고친 이름 · 설명 · 사진만 (안 고친 메뉴는 보내지 않음)', saved.items);
+  check(Array.isArray(saved.extra) && saved.extra[0] && /^api\/photo\?id=[0-9a-f]{16}$/.test(saved.extra[0].photo) && saved.extra[0].photo !== photo, '새 메뉴의 사진도 저장', saved.extra);
+  const reopened = await page.evaluate(() => { const c = [...document.querySelectorAll('.card.row')].find((x) => /트러플 크래커 플레이트/.test(x.textContent)); return { open: c.querySelector('details.edit').open, src: c.querySelector('.ph-img img').getAttribute('src') }; });
+  check(reopened.open && reopened.src === photo, '저장 뒤 다시 그려도 펼친 칸 · 사진 그대로', reopened);
+  // 원래 사진으로 되돌리기 (저장 전 화면)
+  await cracker.locator('[data-act="photo-reset"]').click();
+  check(/img\/menu\/cracker\.webp$/.test(await cracker.locator('.ph-img img').getAttribute('src')), '"원래 사진으로" → data.js 사진');
+  check(errors.length === 0, '관리 화면 스크립트 오류 없음', errors);
+  await ctx.close();
+
+  // 손님 메뉴판 (테이블 QR): 한국어는 고친 이름 · 설명 · 사진, 영어는 원래 번역 + 새 사진
+  const guest = async (locale) => {
+    const c = await browser.newContext({ viewport: { width: 390, height: 844 }, locale });
+    const g = await c.newPage();
+    const errs = [];
+    g.on('pageerror', (e) => errs.push(String(e).slice(0, 160)));
+    g.on('response', (r) => { if (r.status() >= 400) errs.push(r.status() + ' ' + r.url()); });
+    await g.goto(base + '#menu', { waitUntil: 'networkidle' });
+    await g.waitForSelector('#dsMenu.open', { timeout: 5000 });
+    const list = await g.evaluate(() => {
+      const row = (id) => document.querySelector('#dsMenu [data-id="' + id + '"]');
+      const im = (id) => { const i = row(id) && row(id).querySelector('img.ds-thumb'); return i ? { src: i.getAttribute('src'), scene: i.classList.contains('ds-thumb-scene') } : null; };
+      const fries = [...document.querySelectorAll('#dsMenu .ds-row')].find((r) => r.textContent.includes('감자튀김'));
+      return { name: row('cracker').querySelector('.ds-row-name').childNodes[0].textContent, thumb: im('cracker'),
+        pizza: { thumb: im('basil-cheese-mini-pizza'), price: row('basil-cheese-mini-pizza').querySelector('.ds-row-price').textContent, isNew: !!row('basil-cheese-mini-pizza').querySelector('.ds-new') },
+        fries: fries ? (fries.querySelector('img.ds-thumb') || {}).getAttribute && fries.querySelector('img.ds-thumb').getAttribute('src') : null };
+    });
+    await g.click('#dsMenu [data-id="cracker"]');
+    await g.waitForSelector('#dsItem.open', { timeout: 3000 });
+    await g.waitForTimeout(300);
+    const item = await g.evaluate(() => { const i = document.querySelector('#dsItem .ds-photo img'); return { about: (document.querySelector('#dsItem .ds-about') || {}).textContent, src: i && i.getAttribute('src'), w: i && i.naturalWidth,
+      scene: !!document.querySelector('#dsItem .ds-photo-scene') }; });
+    await c.close();
+    return { list, item, errs };
+  };
+  const ko = await guest('ko-KR');
+  check(ko.list.name === '트러플 크래커 플레이트' && ko.list.thumb && ko.list.thumb.src === photo && ko.list.thumb.scene, '손님 메뉴판(한국어): 고친 이름 · 올린 사진(꽉 차게)', ko.list);
+  check(ko.item.about === '트러플 크래커에 블루베리 크림. 둘이 나눠 먹기 좋아요.' && ko.item.src === photo && ko.item.w === 900 && ko.item.scene, '상세: 고친 설명 · 올린 사진이 실제로 열림', ko.item);
+  check(ko.list.pizza.thumb && /basil-cheese-mini-pizza\.webp$/.test(ko.list.pizza.thumb.src) && ko.list.pizza.price === '12,000' && ko.list.pizza.isNew, '바질 치즈 미니피자: 사진 · 가격 · NEW', ko.list.pizza);
+  check(/^api\/photo\?id=/.test(ko.list.fries || ''), '새 메뉴(감자튀김)도 올린 사진', ko.list.fries);
+  check(ko.errs.length === 0, '손님 화면 오류 · 404 없음', ko.errs);
+  const en = await guest('en-US');
+  check(en.list.name === 'Crackers' && en.list.thumb.src === photo && /^Truffle crackers to spread/.test(en.item.about), '영어 화면: 이름 · 설명은 원래 번역, 사진은 새 사진', [en.list.name, en.item.about]);
+
+  // 1층 배너 사이트 메뉴
+  const c = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ko-KR' });
+  await c.route(PROMO_BASE + '**', async (route) => {
+    const u = new URL(route.request().url());
+    if (u.pathname === '/api/track') return route.fulfill({ status: 204, body: '' });
+    if (u.pathname === '/api/menu') return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(LIVE) });
+    if (u.pathname === '/api/photo') { const ph = PHOTOS[u.searchParams.get('id')]; return ph ? route.fulfill({ status: 200, contentType: ph.type, body: ph.buf }) : route.fulfill({ status: 404, body: '' }); }
+    const file = path.join(PUBLIC, decodeURIComponent(u.pathname));
+    if (!file.startsWith(PUBLIC) || !fs.existsSync(file)) return route.fulfill({ status: 404, body: '' });
+    return route.fulfill({ status: 200, contentType: TYPES[path.extname(file)] || 'application/octet-stream', body: fs.readFileSync(file) });
+  });
+  const p = await c.newPage();
+  await p.goto(base + 'promo/index.html', { waitUntil: 'networkidle' });
+  await p.waitForFunction(() => { const i = document.querySelector('#m-cracker img'); return i && /api\/photo/.test(i.src); }, null, { timeout: 5000 }).catch(() => {});
+  await p.evaluate(() => document.getElementById('m-cracker').scrollIntoView());
+  await p.waitForTimeout(600);
+  const pr = await p.evaluate(() => { const b = document.getElementById('m-cracker'), i = b && b.querySelector('img'); return { src: i && i.src, w: i && i.naturalWidth, scene: b && b.classList.contains('is-scene'), name: b && b.textContent,
+    bites: document.querySelectorAll('#cat-bites .lb-item').length }; });
+  check(pr.src === PROMO_BASE + photo && pr.w === 900 && pr.scene && /트러플 크래커 플레이트/.test(pr.name) && pr.bites === 5, '배너 사이트 메뉴: 올린 사진 · 고친 이름 · 안주 5개(미니피자 · 새 메뉴 포함)', pr);
+  await c.close();
+  LIVE = { v: 0, at: null, data: null };
+}
+
 /* 중국어(간체) · 일본어: 폰 언어가 그 언어면 그 언어로 시작하고, 질문 → 결과 → 시그니처 → 메뉴까지 한글이 남지 않아야 한다 */
 const ZH = { name: '中文', ko: '중국어', code: 'zh', locale: 'zh-CN', html: 'zh-Hans', start: '点击开始', title: /七宗罪/, font: /PingFang SC/,
   text: /[\u4e00-\u9fff]/, run: /[\u4e00-\u9fff]{8,}/, sins: '傲慢 嫉妒 暴怒 懒惰 贪婪 暴食 色欲', drink: /之酒$/, won: '16,000韩元', love: '恋爱',
@@ -989,7 +1125,7 @@ async function promoSite(browser, base) {
   check(info.concept < info.vh, '첫 화면에서 바로 "오늘 밤, 당신은 어떤 죄를 삼키시겠습니까?"가 보임', info.concept);
   check(info.order === '교만 질투 탐욕 폭식 분노 색욕 나태' && info.sigOrder === '교질탐식분색나' && info.whiskyOrder.startsWith('교만 질투 탐욕 폭식 분노 색욕 나태'),
     '일곱 죄 순서 = 바 안 포스터 벽 (상징 · 시그니처 · 위스키)', [info.order, info.sigOrder, info.whiskyOrder]);
-  check(info.cats === '시그니처 위스키 칵테일 안주 음료' && info.grid['cat-sig'] === 7 && info.grid['cat-whisky'] >= 15 && info.grid['cat-bites'] === 3 && info.grid['cat-bev'] === 5 && info.noPhoto.length === 0,
+  check(info.cats === '시그니처 위스키 칵테일 안주 음료' && info.grid['cat-sig'] === 7 && info.grid['cat-whisky'] >= 15 && info.grid['cat-bites'] === 4 && info.grid['cat-bev'] === 5 && info.noPhoto.length === 0,
     '메뉴: 종류 칸 다섯 + 종류별 사진 격자 (모든 칸에 사진)', info.grid);
   check(info.prices.length === 0, '가격은 어디에도 없음', info.prices);
   check(info.credits >= 5, '공용 사진 출처는 메뉴 맨 아래 접어 둠', info.credits);
@@ -1192,6 +1328,7 @@ let SIGNATURE_EN = {};
     if (!TARGET) await quizV2(browser, base);    // 로컬 서버가 동점 순서를 내려 주는 검사라 로컬에서만
     if (!TARGET) await collect(browser, base);   // 로컬 서버가 /api/track 을 대신 받는 검사라 로컬에서만
     if (!TARGET) await admin(browser, base);     // 마찬가지로 /api/menu 를 로컬 서버가 대신 받는다
+    if (!TARGET) await adminPhotos(browser, base);   // 메뉴 사진 올리기 · 이름 · 설명 고치기
     await reducedMotion(browser, base);
     if (!TARGET) await promoSite(browser, base); // 방문 기록 · 그림을 로컬로 돌려서 하는 검사라 로컬에서만
     if (!TARGET) await shopInfo(browser, base);  // /admin 에서 고친 가게 정보가 배너 사이트에 나오는지

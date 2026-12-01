@@ -139,16 +139,26 @@
   // { ko, en, zh } 에서 지금 언어의 글. 없으면 (한국어 화면이 아닐 때) 영어 → 한국어
   const L10 = (o) => (o && typeof o === 'object' ? (o[lang] || (lang !== 'ko' && o.en) || o.ko || '') : (o || ''));
 
-  /* ---------- 사장님이 /admin 에서 고친 품절 · 숨김 · NEW · 새 메뉴 (가격은 이 사이트에 안 나옴) ---------- */
+  /* ---------- 사장님이 /admin 에서 고친 품절 · 숨김 · NEW · 이름 · 설명 · 사진 · 새 메뉴 (가격은 이 사이트에 안 나옴) ---------- */
   const SIG_FLAGS = {};
   function applyLive(live) {
     const d = live && live.data;
     if (!d) return;
     const m = D.menu;
     const items = d.items || {};
+    D.details = D.details || {};
     [].concat(...m.whisky.map((w) => w.items), m.final.items, m.cocktails, m.bites, m.beverages).forEach((it) => {
       const o = it.id && items[it.id];
-      if (o) ['hidden', 'soldOut', 'new'].forEach((k) => { if (o[k] !== undefined) it[k] = o[k]; });
+      if (!o) return;
+      ['hidden', 'soldOut', 'new'].forEach((k) => { if (o[k] !== undefined) it[k] = o[k]; });
+      // 고친 한국어 이름 · 설명 (외국어 화면은 원래 번역 그대로) · 사장님이 올린 사진 (접시까지 한 장면이라 꽉 차게)
+      if (typeof o.ko === 'string' && o.ko.trim()) it.ko = o.ko;
+      if (typeof o.about === 'string' || o.photo) {
+        const base = D.details[it.id] || {}, dd = Object.assign({}, base);
+        if (typeof o.about === 'string') dd.about = o.about ? Object.assign({}, base.about || {}, { ko: o.about }) : null;
+        if (o.photo) Object.assign(dd, { photo: o.photo, scene: true, photoCredit: null });
+        D.details[it.id] = dd;
+      }
     });
     Object.keys(items).forEach((id) => { if (id.indexOf('sig:') === 0) SIG_FLAGS[id.slice(4)] = items[id]; });
     (Array.isArray(d.extra) ? d.extra : []).forEach((x) => {
@@ -158,6 +168,7 @@
         : ['cocktails', 'bites', 'beverages'].includes(sec) ? m[sec] : null;
       if (!Array.isArray(list) || !x.id || list.some((it) => it.id === x.id)) return;
       list.push({ id: x.id, ko: x.ko || x.en, en: x.en || x.ko, about: x.about, soldOut: x.soldOut, hidden: x.hidden, new: x.new });
+      if (x.photo) D.details[x.id] = { photo: x.photo, scene: true, photoCredit: null };
     });
     // 가게 정보: 영업 요일 · 시간 · 라스트오더 · 공지 · 연락처 (비운 연락처는 화면에서 빠진다)
     const info = d.info;

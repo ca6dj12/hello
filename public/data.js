@@ -554,6 +554,12 @@ window.DS_DATA = {
         "zh": "芝士蛋糕",
         "ja": "チーズケーキ", "id": "cheesecake", "new": true,
         "p": "8,000"
+      },
+      {
+        "ko": "바질 치즈 미니피자",
+        "en": "Basil Cheese Mini Pizza",
+        "zh": "罗勒芝士迷你披萨",
+        "ja": "バジルチーズミニピザ", "id": "basil-cheese-mini-pizza", "new": true
       }
     ],
     "cocktails": [
@@ -1467,6 +1473,31 @@ window.DS_DATA = {
       },
       "scene": true,
       "photo": "img/menu/cheesecake.webp",
+      "photoCredit": null
+    },
+    "basil-cheese-mini-pizza": {
+      "kind": {
+        "ko": "안주",
+        "en": "Bite",
+        "zh": "小食",
+        "ja": "おつまみ"
+      },
+      "region": null,
+      "abv": null,
+      "about": {
+        "ko": "치즈를 듬뿍 올리고 바질을 뿌려 구운 미니 피자.",
+        "en": "A mini pizza baked with plenty of cheese and a scattering of basil.",
+        "zh": "铺满芝士、撒上罗勒烤制的迷你披萨。",
+        "ja": "チーズをたっぷりのせ、バジルを散らして焼き上げたミニピザ。"
+      },
+      "plate": {
+        "ko": "미니 피자 · 치즈 · 바질",
+        "en": "Mini pizza, cheese, basil",
+        "zh": "迷你披萨 · 芝士 · 罗勒",
+        "ja": "ミニピザ · チーズ · バジル"
+      },
+      "scene": true,
+      "photo": "img/menu/basil-cheese-mini-pizza.webp",
       "photoCredit": null
     },
     "acqua-panna": {

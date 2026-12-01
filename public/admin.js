@@ -72,12 +72,14 @@
     const items = d.items || {};
     const m = BASE.menu;
     const row = (it, kind) => {
-      const o = items[it.id] || {};
+      const o = items[it.id] || {}, det = (BASE.details || {})[it.id] || {};
+      const about = String((det.about && det.about.ko) || '').trim();
       return {
-        id: it.id, ko: it.ko, en: it.en, kind,
+        id: it.id, ko: typeof o.ko === 'string' && o.ko.trim() ? o.ko : it.ko, en: it.en, kind,
         g: o.g !== undefined ? o.g : it.g || '', b: o.b !== undefined ? o.b : it.b || '', p: o.p !== undefined ? o.p : it.p || '',
         soldOut: !!o.soldOut, hidden: !!o.hidden, new: o.new !== undefined ? !!o.new : !!it.new,
-        base: { g: it.g || '', b: it.b || '', p: it.p || '', new: !!it.new }
+        about: typeof o.about === 'string' ? o.about : about, photo: o.photo || '',
+        base: { g: it.g || '', b: it.b || '', p: it.p || '', new: !!it.new, ko: String(it.ko || '').trim(), about, photo: det.photo || '', scene: !!det.scene }
       };
     };
     const groups = [];
@@ -91,7 +93,7 @@
       if (!g) return;
       g.rows.push({
         id: x.id, ko: x.ko || '', en: x.en || '', added: true,
-        g: x.g || '', b: x.b || '', p: x.p || '', about: (x.about && x.about.ko) || '',
+        g: x.g || '', b: x.b || '', p: x.p || '', about: (x.about && x.about.ko) || '', photo: x.photo || '',
         soldOut: !!x.soldOut, hidden: !!x.hidden, new: !!x.new
       });
     });
@@ -129,7 +131,7 @@
         extra.push({
           id: r.id, section: g.section, ko: r.ko, en: r.en,
           g: g.gb ? fmt(r.g) || undefined : undefined, b: g.gb ? fmt(r.b) || undefined : undefined, p: g.gb ? undefined : fmt(r.p) || undefined,
-          about: r.about ? { ko: r.about } : undefined,
+          about: r.about ? { ko: r.about } : undefined, photo: r.photo || undefined,
           soldOut: r.soldOut || undefined, hidden: r.hidden || undefined, new: r.new || undefined
         });
         return;
@@ -139,6 +141,11 @@
       if (r.soldOut) o.soldOut = true;
       if (r.hidden) o.hidden = true;
       if (r.new !== r.base.new) o.new = r.new;
+      // 이름 · 설명 · 사진: 기본(data.js)과 다를 때만. 설명을 비우면 '' (손님 화면에서 설명을 뺀다)
+      const ko = String(r.ko || '').trim(), about = String(r.about || '').trim();
+      if (ko && ko !== r.base.ko) o.ko = ko;
+      if (about !== r.base.about) o.about = about;
+      if (r.photo) o.photo = r.photo;
       if (Object.keys(o).length) items[r.id] = o;
     }));
     if (Object.keys(items).length) out.items = items;
@@ -160,6 +167,46 @@
     '<label class="tg' + (name === 'soldOut' ? ' tg-sold' : '') + '"><input type="checkbox" data-f="' + name + '"' + (on ? ' checked' : '') + '><span>' + label + '</span></label>';
   const priceInput = (f, v, label) =>
     '<label class="price"><span>' + label + '</span><input type="text" inputmode="numeric" data-f="' + f + '" value="' + esc(fmt(v)) + '" placeholder="0"></label>';
+
+  /* ---------- 메뉴 사진 · 이름 · 설명 ---------- */
+  // 지금 보이는 사진: 올린 사진 → 없으면 원래 사진(data.js). 올린 사진은 접시까지 한 장면이라 꽉 차게, 원래 병 사진은 통째로
+  const picOf = (r) => r.photo || (r.added ? '' : r.base.photo);
+  const sceneOf = (r) => !!r.photo || (!r.added && r.base.scene);
+  const thumbHtml = (r) => { const pic = picOf(r); return '<span class="thumb' + (sceneOf(r) ? ' is-scene' : '') + '">' + (pic ? '<img src="' + esc(pic) + '" alt="">' : '') + '</span>'; };
+  function photoHtml(r) {
+    const pic = picOf(r);
+    return '<div class="ph"><span class="ph-img' + (sceneOf(r) ? ' is-scene' : '') + '">' + (pic ? '<img src="' + esc(pic) + '" alt="">' : '<i>사진 없음</i>') + '</span>' +
+      '<div class="ph-act"><button type="button" class="ghost sm" data-act="photo">' + (pic ? '사진 바꾸기' : '사진 올리기') + '</button>' +
+      (r.photo ? '<button type="button" class="ghost sm" data-act="photo-reset">' + (r.added || !r.base.photo ? '사진 빼기' : '원래 사진으로') + '</button>' : '') +
+      '<small>정사각형으로 잘려요 (가운데 기준)</small></div></div>';
+  }
+  // 사진을 올리거나 되돌린 뒤 그 카드만 다시 그린다 (다른 칸에 쓰던 글자는 그대로)
+  function refreshPhoto(card, r) {
+    const ph = card.querySelector('.ph'), th = card.querySelector('.thumb');
+    if (ph) ph.outerHTML = photoHtml(r);
+    if (th) th.outerHTML = thumbHtml(r);
+  }
+  // 고르거나 찍은 사진을 정사각형(최대 900×900)으로 잘라 webp(안 되는 폰은 jpg)로 줄인다 — 보통 100~250KB
+  async function squarePhoto(file) {
+    const url = URL.createObjectURL(file);
+    try {
+      const img = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error('decode')); i.src = url; });
+      const w = img.naturalWidth, h = img.naturalHeight, side0 = Math.min(w, h);
+      if (!side0) throw new Error('empty');
+      const side = Math.min(900, side0), c = document.createElement('canvas');
+      c.width = c.height = side;
+      const g = c.getContext('2d');
+      g.imageSmoothingQuality = 'high';
+      g.drawImage(img, (w - side0) / 2, (h - side0) / 2, side0, side0, 0, 0, side, side);
+      const enc = (type, q) => new Promise((ok) => c.toBlob(ok, type, q));
+      let blob = await enc('image/webp', 0.82);
+      if (!blob || blob.type !== 'image/webp') blob = await enc('image/jpeg', 0.86);
+      if (!blob) throw new Error('encode');
+      return blob;
+    } finally { URL.revokeObjectURL(url); }
+  }
+  const toBase64 = (blob) => new Promise((ok, no) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(',')[1] || ''); fr.onerror = no; fr.readAsDataURL(blob); });
+  const openEdits = new Set();   // 펼쳐 둔 "사진 · 이름 · 설명" (다시 그려도 펼친 채로)
 
   /* ---------- 가게 정보: 영업 요일 · 시간 · 공지 · 연락처 ---------- */
   // 시간대 g 의 여는 시간 · 닫는 시간 · 라스트오더
@@ -256,19 +303,26 @@
     model.groups.forEach((g, gi) => {
       h += '<section class="sec" id="sec-g' + gi + '"><h2>' + esc(g.title) + '</h2>';
       g.rows.forEach((r, ri) => {
-        const at = ' data-g="' + gi + '" data-r="' + ri + '"';
+        const at = ' data-g="' + gi + '" data-r="' + ri + '" data-id="' + esc(r.id) + '"';
         h += '<div class="card row' + (r.soldOut ? ' is-sold' : '') + (r.hidden ? ' is-hidden' : '') + (r.added ? ' is-added' : '') + '"' + at + '>';
         if (r.added) {
           h += '<p class="added-tag">새로 넣은 메뉴</p>' +
             '<label class="txt"><span>이름 (한국어)</span><input type="text" data-f="ko" maxlength="40" value="' + esc(r.ko) + '"></label>' +
             '<label class="txt"><span>이름 (영어)</span><input type="text" data-f="en" maxlength="60" value="' + esc(r.en) + '"></label>' +
-            '<label class="txt"><span>설명 (선택 · 있으면 손님이 눌러서 볼 수 있어요)</span><textarea data-f="about" maxlength="300" rows="2">' + esc(r.about) + '</textarea></label>';
+            '<label class="txt"><span>설명 (선택 · 있으면 손님이 눌러서 볼 수 있어요)</span><textarea data-f="about" maxlength="300" rows="2">' + esc(r.about) + '</textarea></label>' +
+            photoHtml(r);
         } else {
-          h += '<p class="name">' + esc(r.ko) + ' <small>' + esc(r.en) + '</small></p>';
+          h += '<div class="row-head">' + thumbHtml(r) + '<p class="name"><span class="name-ko">' + esc(r.ko) + '</span> <small>' + esc(r.en) + '</small></p></div>';
         }
         h += '<div class="prices">' + (g.gb ? priceInput('g', r.g, '글라스') + priceInput('b', r.b, '보틀') : priceInput('p', r.p, '가격')) + '</div>';
         h += '<div class="tgs">' + toggle('soldOut', r.soldOut, '품절') + toggle('hidden', r.hidden, '숨김') + toggle('new', r.new, 'NEW') +
           (r.added ? '<button type="button" class="del" data-act="del">삭제</button>' : '') + '</div>';
+        if (!r.added) {
+          h += '<details class="edit"' + (openEdits.has(r.id) ? ' open' : '') + '><summary>사진 · 이름 · 설명 고치기</summary>' + photoHtml(r) +
+            '<label class="txt"><span>이름</span><input type="text" data-f="ko" maxlength="40" value="' + esc(r.ko) + '"></label>' +
+            '<label class="txt"><span>설명 (비우면 설명 없이 나와요)</span><textarea data-f="about" maxlength="300" rows="3">' + esc(r.about) + '</textarea></label>' +
+            '<p class="hint">바꾼 이름 · 설명은 한국어 화면에 나와요. 영어 · 중국어 · 일본어 화면은 원래 번역 그대로라, 뜻이 달라지면 번역도 맞춰야 해요.</p></details>';
+        }
         h += '</div>';
       });
       h += '<button type="button" class="add" data-act="add" data-g="' + gi + '">+ ' + esc(g.title.replace(/^위스키 · /, '')) + '에 새 메뉴 추가</button>';
@@ -326,8 +380,39 @@
       t.card.classList.toggle('is-sold', !!t.obj.soldOut);
       t.card.classList.toggle('is-hidden', !!t.obj.hidden);
     } else t.obj[f] = el.value;
+    if (f === 'ko' && !t.obj.added) { const n = t.card.querySelector('.name-ko'); if (n) n.textContent = el.value; }
     setDirty(true);
   }
+  // "사진 · 이름 · 설명 고치기" 를 펼쳐 둔 것은 다시 그려도 펼친 채로
+  $('sections').addEventListener('toggle', (e) => {
+    const d = e.target;
+    if (!d.classList || !d.classList.contains('edit')) return;
+    const t = targetOf(d);
+    if (t && t.obj.id) { if (d.open) openEdits.add(t.obj.id); else openEdits.delete(t.obj.id); }
+  }, true);
+  // 사진 고르기 (폰에서는 사진첩 · 카메라). 고른 사진은 바로 서버에 올리고, 저장하기를 눌러야 손님 화면에 나온다
+  const fileIn = document.createElement('input');
+  fileIn.type = 'file'; fileIn.accept = 'image/*'; fileIn.id = 'photoFile'; fileIn.tabIndex = -1; fileIn.setAttribute('aria-hidden', 'true');
+  fileIn.style.cssText = 'position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0';   // display:none 이면 옛 아이폰에서 사진 고르기 창이 안 뜬다
+  document.body.appendChild(fileIn);
+  let photoFor = null;
+  fileIn.addEventListener('change', async () => {
+    const file = fileIn.files && fileIn.files[0], t = photoFor;
+    photoFor = null;
+    if (!file || !t) return;
+    const btn = t.card.querySelector('[data-act="photo"]');
+    if (btn) { btn.disabled = true; btn.textContent = '올리는 중…'; }
+    let msg = '';
+    try {
+      const blob = await squarePhoto(file);
+      const res = await post({ action: 'photo', type: blob.type, data: await toBase64(blob) });
+      if (res.status === 200 && res.body.photo) { t.obj.photo = res.body.photo; msg = '사진을 올렸어요. 저장하기를 눌러야 손님 화면에 나와요.'; }
+      else if (res.status === 401) { showLogin(failText(res)); return; }
+      else msg = res.status === 413 ? '사진이 너무 커요. 다른 사진으로 해 주세요.' : res.status === 400 ? '사진을 올리지 못했어요. 다른 사진(jpg · png)으로 해 주세요.' : failText(res);
+    } catch (e) { msg = '사진을 읽지 못했어요. 다른 사진(jpg · png)으로 해 주세요.'; }
+    refreshPhoto(t.card, t.obj);
+    setDirty(dirty || !!t.obj.photo, msg);
+  });
   $('sections').addEventListener('input', onField);
   $('sections').addEventListener('change', (e) => { if (e.target.type === 'checkbox' || e.target.type === 'time') onField(e); });   // 체크박스 input 이벤트가 없는 옛 브라우저
   // 가격 칸은 다 쓰고 나면 23,000 꼴로
@@ -357,6 +442,14 @@
         last.scrollIntoView({ block: 'center', behavior: 'smooth' });
         const i = last.querySelector('input'); if (i) i.focus({ preventScroll: true });
       }
+    } else if (b.getAttribute('data-act') === 'photo') {
+      const t = targetOf(b);
+      if (!t) return;
+      photoFor = t; fileIn.value = ''; fileIn.click();
+    } else if (b.getAttribute('data-act') === 'photo-reset') {
+      const t = targetOf(b);
+      if (!t) return;
+      t.obj.photo = ''; refreshPhoto(t.card, t.obj); setDirty(true);
     } else if (b.getAttribute('data-act') === 'hadd') {
       // 새 시간대: 시간은 바로 위 시간대를 그대로 가져오고, 요일은 비워 둔다 (고르면 원래 시간대에서 옮겨 온다)
       const H = model.info.hours, prev = H[H.length - 1] || {};
@@ -383,6 +476,7 @@
     const data = collect();
     const nameless = (data.extra || []).some((x) => !String(x.ko || '').trim() && !String(x.en || '').trim());
     if (nameless) { setDirty(true, '새 메뉴에 이름을 넣어 주세요.'); return; }
+    if (model.groups.some((g) => g.rows.some((r) => !r.added && !String(r.ko || '').trim()))) { setDirty(true, '메뉴 이름을 비울 수 없어요. (빼려면 숨김을 켜 주세요)'); return; }
     const bad = infoProblem();
     if (bad) { setDirty(true, bad); updatePreview(); $('sec-info').scrollIntoView({ block: 'start', behavior: 'smooth' }); return; }
     $('save').disabled = true; $('barMsg').textContent = '저장하는 중…';

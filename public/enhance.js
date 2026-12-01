@@ -21,7 +21,7 @@
     return;
   }
 
-  const VERSION = '2026-11-22a';
+  const VERSION = '2026-12-01a';
   const DATA = window.DS_DATA;
   const I18N = window.DS_I18N;
   const QUIZ = window.DS_QUIZ;
@@ -528,7 +528,7 @@
   const detailOf = (id) => (DATA.details || {})[id] || null;
   const canOpen = (id) => !!id && (id.indexOf('sig:') === 0 || !!detailOf(id));
 
-  /* 사장님이 /admin 에서 고친 것(품절 · 가격 · 숨김 · NEW · 새 메뉴)을 data.js 위에 덮는다.
+  /* 사장님이 /admin 에서 고친 것(품절 · 가격 · 숨김 · NEW · 이름 · 설명 · 사진 · 새 메뉴)을 data.js 위에 덮는다.
      첫 화면을 막지 않게 따로 받아 두고, 메뉴판을 열 때는 1.5초까지만 기다린다. 못 받으면 data.js 그대로. */
   const SIG_FLAGS = {};   // 시그니처 일곱 잔의 품절 · NEW: { 교: { soldOut, new } }
   const LIVE_KEYS = ['g', 'b', 'p', 'soldOut', 'hidden', 'new'];
@@ -539,12 +539,16 @@
     if (Number.isInteger(d.signaturePrice) && d.signaturePrice > 0) DATA.signaturePrice = d.signaturePrice;
     const items = d.items || {};
     const all = [].concat(...m.whisky.map((w) => w.items), m.final.items, m.cocktails, m.bites, m.beverages);
+    DATA.details = DATA.details || {};
     all.forEach((it) => {
       const o = it.id && items[it.id];
-      if (o) LIVE_KEYS.forEach((k) => { if (o[k] !== undefined) it[k] = o[k]; });
+      if (!o) return;
+      LIVE_KEYS.forEach((k) => { if (o[k] !== undefined) it[k] = o[k]; });
+      // 고친 한국어 이름 · 설명. 영어 · 중국어 · 일본어 화면은 원래 번역 그대로 (번역은 따로 맞춘다)
+      if (typeof o.ko === 'string' && o.ko.trim()) it.ko = o.ko;
+      editDetail(it.id, o.about, o.photo);
     });
     Object.keys(items).forEach((id) => { if (id.indexOf('sig:') === 0) SIG_FLAGS[id.slice(4)] = items[id]; });
-    DATA.details = DATA.details || {};
     (Array.isArray(d.extra) ? d.extra : []).forEach((x) => {
       const sec = String(x.section || '');
       const list = sec === 'final' ? m.final.items
@@ -553,9 +557,18 @@
       if (!Array.isArray(list) || !x.id || list.some((it) => it.id === x.id)) return;
       list.push({ id: x.id, ko: x.ko || x.en, en: x.en || x.ko, g: x.g, b: x.b, p: x.p,
         soldOut: x.soldOut, hidden: x.hidden, new: x.new, added: true });
-      if (x.about) DATA.details[x.id] = { kind: null, region: null, abv: null, about: x.about, photo: null, photoCredit: null };
+      if (x.about || x.photo) DATA.details[x.id] = { kind: null, region: null, abv: null, about: x.about || null, photo: x.photo || null, scene: !!x.photo, photoCredit: null };
     });
     indexMenu();
+  }
+  // 상세(설명 · 사진)를 고친다. about: 새 한국어 설명 ('' 이면 설명을 뺀다) · photo: 사장님이 올린 사진 (접시까지 한 장면이라 꽉 차게)
+  function editDetail(id, about, photo) {
+    if (typeof about !== 'string' && !photo) return;
+    const base = DATA.details[id] || { kind: null, region: null, abv: null, about: null, photo: null, photoCredit: null };
+    const d = Object.assign({}, base);
+    if (typeof about === 'string') d.about = about ? Object.assign({}, base.about || {}, { ko: about }) : null;
+    if (photo) Object.assign(d, { photo, scene: true, photoCredit: null });   // 원래 사진의 출처 표기도 같이 빠진다
+    DATA.details[id] = d;
   }
   let liveDone = false;
   const liveMenu = (typeof fetch === 'function' ? fetch('api/menu').then((r) => (r.ok ? r.json() : null)) : Promise.resolve(null))
