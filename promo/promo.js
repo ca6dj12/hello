@@ -2,7 +2,7 @@
    DEADLY SINS — 1층 배너 QR 홍보 사이트 (테이블 QR 의 설문 사이트와 별개)
    지나가던 사람이 QR 을 찍고 3초 안에 알아야 할 것: 무슨 곳인지 · 분위기 · 무엇을 마시는지 · 어떻게 올라가는지.
    설문(나의 죄 테스트)은 테이블에서 하는 경험이라 여기서는 예고만 한다.
-   가격은 이 사이트에 싣지 않는다 (사장님 2026-10-26). 메뉴는 사진 격자, 누르면 설명.
+   메뉴는 사진 격자, 누르면 설명. 가격은 처음엔 싣지 않다가(사장님 2026-10-26) 2026-12-06 부터 싣는다 — 이름 아래 · 설명 아래.
 
    그림 · 메뉴 · 가격은 설문 사이트(BASE)의 data.js · brand.js · img/ 를 그대로 읽는다.
    → 메뉴를 고치면(data.js 나 /admin) 이 사이트도 따라 바뀐다. 따로 고칠 것 없음.
@@ -47,6 +47,7 @@
       menuKicker: 'MENU', menuTitle: '메뉴', menuHint: '사진을 누르면 설명이 나와요',
       menuSig: '시그니처', menuWhisky: '위스키', menuCocktails: '칵테일', menuBites: '안주', menuBev: '음료',
       menuWhiskyNote: '죄마다 어울리는 위스키를 골라 두었습니다', soldOut: '품절', soldOutNote: '오늘은 품절이에요',
+      won: '원', price: '가격', glass: '글라스', bottle: '보틀',
       aroma: '향', taste: '맛', finish: '피니시', strength: '강도', cask: '캐스크', nose: '향', palate: '맛', recipe: '재료', plate: '구성', close: '닫기',
       photoCredits: '사진 출처', photoEdited: '배경 제거 · 크기 조정', photoEditedGray: '배경 제거 · 흑백 · 크기 조정',
       wayKicker: 'FIND US', wayTitle: (f) => f + '층에서<br>기다리고 있어요',
@@ -70,6 +71,7 @@
       menuKicker: 'MENU', menuTitle: 'Menu', menuHint: 'Tap a photo for details',
       menuSig: 'Signature', menuWhisky: 'Whisky', menuCocktails: 'Cocktails', menuBites: 'Bites', menuBev: 'Soft drinks',
       menuWhiskyNote: 'A whisky for every sin', soldOut: 'Sold out', soldOutNote: 'Sold out today',
+      won: ' KRW', price: 'Price', glass: 'Glass', bottle: 'Bottle',
       aroma: 'Aroma', taste: 'Taste', finish: 'Finish', strength: 'Strength', cask: 'Cask', nose: 'Nose', palate: 'Palate', recipe: 'Ingredients', plate: 'On the plate', close: 'Close',
       photoCredits: 'Photo credits', photoEdited: 'background removed, resized', photoEditedGray: 'background removed, black and white, resized',
       wayKicker: 'FIND US', wayTitle: (f) => 'We’re waiting<br>on the ' + ordinal(f) + ' floor',
@@ -93,6 +95,7 @@
       menuKicker: 'MENU', menuTitle: '菜单', menuHint: '点击图片查看介绍',
       menuSig: '招牌特调', menuWhisky: '威士忌', menuCocktails: '鸡尾酒', menuBites: '小食', menuBev: '软饮',
       menuWhiskyNote: '为每一种罪挑选了相配的威士忌', soldOut: '售罄', soldOutNote: '今天已售罄',
+      won: '韩元', price: '价格', glass: '单杯', bottle: '整瓶',
       aroma: '香气', taste: '口感', finish: '余韵', strength: '酒精度', cask: '橡木桶', nose: '闻香', palate: '口感', recipe: '配方', plate: '搭配', close: '关闭',
       photoCredits: '图片来源', photoEdited: '去除背景 · 调整尺寸', photoEditedGray: '去除背景 · 黑白 · 调整尺寸',
       wayKicker: 'FIND US', wayTitle: (f) => '我们在' + f + '楼<br>等你',
@@ -116,6 +119,7 @@
       menuKicker: 'MENU', menuTitle: 'メニュー', menuHint: '写真をタップすると説明が出ます',
       menuSig: 'シグネチャー', menuWhisky: 'ウイスキー', menuCocktails: 'カクテル', menuBites: 'おつまみ', menuBev: 'ソフトドリンク',
       menuWhiskyNote: '罪ごとに合うウイスキーを選びました', soldOut: '売り切れ', soldOutNote: '本日は売り切れです',
+      won: 'ウォン', price: '価格', glass: 'グラス', bottle: 'ボトル',
       aroma: '香り', taste: '味わい', finish: 'フィニッシュ', strength: '強さ', cask: '樽', nose: '香り', palate: '味わい', recipe: '材料', plate: '内容', close: '閉じる',
       photoCredits: '写真の出典', photoEdited: '背景除去・サイズ調整', photoEditedGray: '背景除去・モノクロ・サイズ調整',
       wayKicker: 'FIND US', wayTitle: (f) => f + '階で<br>お待ちしています',
@@ -139,18 +143,22 @@
   // { ko, en, zh } 에서 지금 언어의 글. 없으면 (한국어 화면이 아닐 때) 영어 → 한국어
   const L10 = (o) => (o && typeof o === 'object' ? (o[lang] || (lang !== 'ko' && o.en) || o.ko || '') : (o || ''));
 
-  /* ---------- 사장님이 /admin 에서 고친 품절 · 숨김 · NEW · 이름 · 설명 · 사진 · 새 메뉴 (가격은 이 사이트에 안 나옴) ---------- */
+  /* ---------- 사장님이 /admin 에서 고친 가격 · 품절 · 숨김 · NEW · 이름 · 설명 · 사진 · 새 메뉴 ---------- */
   const SIG_FLAGS = {};
+  let SIG_PRICE = D.signaturePrice;   // 시그니처 일곱 잔 공통 가격 (숫자)
+  // 가격: data.js 의 "24,000" 꼴 (시그니처는 숫자) 뒤에 원 · KRW · 韩元 · ウォン — 설문 사이트 메뉴판과 같은 꼴
+  const won = (v) => (v === undefined || v === null || v === '' ? '' : (typeof v === 'number' ? v.toLocaleString('ko-KR') : String(v)) + t('won'));
   function applyLive(live) {
     const d = live && live.data;
     if (!d) return;
     const m = D.menu;
     const items = d.items || {};
+    if (Number.isInteger(d.signaturePrice) && d.signaturePrice > 0) SIG_PRICE = d.signaturePrice;
     D.details = D.details || {};
     [].concat(...m.whisky.map((w) => w.items), m.final.items, m.cocktails, m.bites, m.beverages).forEach((it) => {
       const o = it.id && items[it.id];
       if (!o) return;
-      ['hidden', 'soldOut', 'new'].forEach((k) => { if (o[k] !== undefined) it[k] = o[k]; });
+      ['hidden', 'soldOut', 'new', 'g', 'b', 'p'].forEach((k) => { if (o[k] !== undefined) it[k] = o[k]; });
       // 고친 한국어 이름 · 설명 (외국어 화면은 원래 번역 그대로) · 사장님이 올린 사진 (접시까지 한 장면이라 꽉 차게)
       if (typeof o.ko === 'string' && o.ko.trim()) it.ko = o.ko;
       if (typeof o.about === 'string' || o.photo) {
@@ -169,7 +177,7 @@
       // 기본 메뉴(data.js)에 같은 이름이 이미 있으면 두 번 나오지 않게 건너뛴다
       const same = (a, b) => !!a && !!b && String(a).replace(/\s+/g, '') === String(b).replace(/\s+/g, '');
       if (!Array.isArray(list) || !x.id || list.some((it) => it.id === x.id || (!it.added && same(it.ko, x.ko)))) return;
-      list.push({ id: x.id, ko: x.ko || x.en, en: x.en || x.ko, about: x.about, soldOut: x.soldOut, hidden: x.hidden, new: x.new, added: true });
+      list.push({ id: x.id, ko: x.ko || x.en, en: x.en || x.ko, about: x.about, g: x.g, b: x.b, p: x.p, soldOut: x.soldOut, hidden: x.hidden, new: x.new, added: true });
       if (x.photo) D.details[x.id] = { photo: x.photo, scene: true, photoCredit: null };
     });
     // 가게 정보: 영업 요일 · 시간 · 라스트오더 · 공지 · 연락처 (비운 연락처는 화면에서 빠진다)
@@ -261,6 +269,7 @@
     cats.push({ key: 'sig', title: t('menuSig'), en: 'SEVEN SINS', items: SINS.map(([k, ko, en]) => {
       const d = D.drinks[k] || {}, dr = (B.drinks || {})[k] || {};
       return { id: 'sig-' + k, art: true, img: dr.image, tag: { sym: k, text: lang === 'en' ? 'SIGNATURE' : en }, name: lang === 'en' ? en : drinkName(k, dr.kr),
+        price: won(SIG_PRICE), prices: [[t('glass'), won(SIG_PRICE)]],
         sub: L10(d.style), flags: SIG_FLAGS[k] || {}, about: L10(d.desc), quote: d.line && d.line.confirmed ? L10(d.line) : '',
         rows: [['aroma', L10(d.aroma)], ['taste', L10(d.taste)], ['finish', L10(d.finish)], ['strength', L10(d.strength)]] };
     }) });
@@ -268,12 +277,15 @@
     m.whisky.slice().sort((a, b) => ORDER.indexOf(a.sin) - ORDER.indexOf(b.sin)).forEach((g) => g.items.filter(shown).forEach((it) => whisky.push({ it, tag: { sym: g.sin, text: sinName(g.sin) }, quote: L10(g.label) })));
     m.final.items.filter(shown).forEach((it) => whisky.push({ it, tag: { text: m.final.title }, quote: L10(m.final.label) }));
     const plain = (it, extra) => {
-      const d = det(it.id);
-      return Object.assign({ id: it.id, img: d.photo, scene: !!d.scene, name: L10(it) || it.en, alt: other(it), flags: it, detail: d,
+      const d = det(it.id), byBottle = !!(it.g || it.b);
+      // 위스키는 글라스 · 보틀 (격자에는 짧게 "G 24,000 · B 380,000", 설명에는 "글라스 24,000원"), 나머지는 한 가격
+      const price = byBottle ? [it.g && 'G ' + it.g, it.b && 'B ' + it.b].filter(Boolean).join(' · ') : won(it.p);
+      const prices = byBottle ? [[t('glass'), won(it.g)], [t('bottle'), won(it.b)]].filter((r) => r[1]) : it.p ? [[t('price'), won(it.p)]] : [];
+      return Object.assign({ id: it.id, img: d.photo, scene: !!d.scene, name: L10(it) || it.en, alt: other(it), flags: it, detail: d, price, prices,
         sub: L10(d.region) || L10(d.kind), meta: [L10(d.kind), L10(d.region), d.abv].filter(Boolean).join(' · '), about: L10(d.about || it.about),
         rows: [['cask', L10(d.cask)], ['nose', L10(d.nose)], ['palate', L10(d.palate)], ['finish', L10(d.finish)], ['recipe', L10(d.recipe)], ['plate', L10(d.plate)]] }, extra || {});
     };
-    cats.push({ key: 'whisky', title: t('menuWhisky'), en: 'WHISKY', note: t('menuWhiskyNote'), items: whisky.map((w) => plain(w.it, { tag: w.tag, quote: w.quote })) });
+    cats.push({ key: 'whisky', title: t('menuWhisky'), en: 'WHISKY', note: t('menuWhiskyNote'), note2: L10(m.whiskyNote).replace(/\s+/g, ' '), items: whisky.map((w) => plain(w.it, { tag: w.tag, quote: w.quote })) });
     cats.push({ key: 'cocktails', title: t('menuCocktails'), en: 'COCKTAILS', items: m.cocktails.filter(shown).map((it) => plain(it, { sub: L10(det(it.id).kind) })) });
     cats.push({ key: 'bites', title: t('menuBites'), en: 'BITES', items: m.bites.filter(shown).map((it) => plain(it, { sub: L10(det(it.id).plate) })) });
     cats.push({ key: 'bev', title: t('menuBev'), en: 'DRINKS', items: m.beverages.filter(shown).map((it) => plain(it, { sub: other(it) || L10(det(it.id).kind) })) });
@@ -289,6 +301,7 @@
       (x.tag ? '<span class="lb-item-tag">' + symImg(x.tag.sym) + esc(x.tag.text) + '</span>' : '') +
       '<b class="lb-item-name">' + esc(x.name) + '</b>' +
       (x.sub ? '<small class="lb-item-sub">' + esc(x.sub) + '</small>' : '') +
+      (x.price ? '<span class="lb-item-price">' + esc(x.price) + '</span>' : '') +
     '</button>';
   }
   // 위키미디어 공용 사진(CC)은 출처를 밝혀야 해서, 메뉴 맨 아래 접어 둔다 (설문 사이트 메뉴판과 같은 방식)
@@ -308,7 +321,7 @@
     return '<nav class="lb-cats" aria-label="' + esc(t('menuTitle')) + '">' + cats.map((c, i) =>
       '<a href="#cat-' + c.key + '" data-act="cat"' + (i ? '' : ' class="on"') + '>' + esc(c.title) + '</a>').join('') + '</nav>' +
       cats.map((c) => '<div class="lb-cat" id="cat-' + c.key + '"><h3>' + esc(c.title) + (lang !== 'en' || c.key === 'sig' ? '<small>' + esc(c.en) + '</small>' : '') + '</h3>' +
-        (c.note ? '<p class="lb-cat-note">' + esc(c.note) + '</p>' : '') +
+        (c.note ? '<p class="lb-cat-note">' + esc(c.note) + (c.note2 ? '<br><span class="lb-cat-key">' + esc(c.note2) + '</span>' : '') + '</p>' : '') +
         '<div class="lb-grid">' + c.items.map(itemHtml).join('') + '</div></div>').join('') +
       creditsHtml(cats);
   }
@@ -335,6 +348,8 @@
         (x.alt && x.alt !== x.name ? '<p class="lb-sheet-alt">' + esc(x.alt) + '</p>' : '') +
         (x.meta ? '<p class="lb-sheet-meta">' + esc(x.meta) + '</p>' : x.art && x.sub ? '<p class="lb-sheet-meta">' + esc(x.sub) + '</p>' : '') +
         (f.soldOut ? '<p class="lb-sheet-sold">' + esc(t('soldOutNote')) + '</p>' : '') +
+        // 가격은 이름 바로 아래 (스크롤하지 않아도 보이게)
+        ((x.prices || []).length ? '<div class="lb-sheet-prices">' + x.prices.map(([k, v]) => '<div><span>' + esc(k) + '</span><b>' + esc(v) + '</b></div>').join('') + '</div>' : '') +
         (x.art && x.quote ? '<p class="lb-sheet-quote">' + esc(x.quote) + '</p>' : '') +
         (x.about ? '<p class="lb-sheet-about">' + esc(x.about) + '</p>' : '') +
         (rows.length ? '<dl class="lb-sheet-dl">' + rows.map(([k, v]) => '<dt>' + esc(t(k)) + '</dt><dd>' + esc(v) + '</dd>').join('') + '</dl>' : '') +

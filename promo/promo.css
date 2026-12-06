@@ -196,6 +196,13 @@ html[lang^="zh"] body, html[lang^="zh"] body *, html[lang="ja"] body, html[lang=
   margin-top: 3px; font-size: 12.5px; line-height: 1.45; color: var(--dim);
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
 }
+.lb-item-price { display: block; margin-top: 5px; font-size: 13px; font-weight: 800; letter-spacing: -.01em; color: rgba(255, 255, 255, .92); font-variant-numeric: tabular-nums; }
+.lb-item.is-sold .lb-item-price { color: var(--dim); }
+.lb-cat-key { color: var(--soft); font-weight: 700; }
+.lb-sheet-prices { display: flex; gap: 10px; margin: 14px 0 0; }
+.lb-sheet-prices div { flex: 1; min-width: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; }
+.lb-sheet-prices span { display: block; font-size: 12px; font-weight: 800; color: var(--red); }
+.lb-sheet-prices b { display: block; margin-top: 3px; font-size: 17px; font-weight: 850; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
 .lb-new { display: inline-block; margin-left: 4px; padding: 3px 5px 2px; vertical-align: 2px; background: var(--red); color: #fff; border-radius: 4px; font: 800 9.5px/1 var(--sans); font-style: normal; letter-spacing: .08em; }
 .lb-item.lb-hl .lb-item-img { animation: lbHl 1.8s ease; }
 @keyframes lbHl { 0%, 40% { box-shadow: 0 0 0 3px var(--red); } 100% { box-shadow: 0 0 0 3px transparent; } }

@@ -1169,8 +1169,9 @@ async function promoSite(browser, base) {
     cats: [...document.querySelectorAll('.lb-cats a')].map((a) => a.textContent).join(' '),
     grid: Object.fromEntries([...document.querySelectorAll('.lb-cat')].map((c) => [c.id, c.querySelectorAll('.lb-item').length])),
     noPhoto: [...document.querySelectorAll('.lb-item')].filter((b) => !b.querySelector('.lb-item-img img')).map((b) => b.id),
-    // 가격은 이 사이트에 싣지 않는다: 16,000 · 9,000원 · 8,000 같은 숫자가 하나도 없어야
-    prices: (document.getElementById('lb').innerText.match(/\d{1,3}(,\d{3})+|\d+\s*원|KRW/g) || []),
+    // 가격 (2026-12-06 부터 싣는다): 메뉴 칸 이름 아래
+    prices: Object.fromEntries(['sig-교', 'lagavulin-16', 'old-fashioned', 'basil-cheese-mini-pizza', 'coke'].map((id) => [id, (document.querySelector('[id="m-' + id + '"] .lb-item-price') || {}).textContent || null])),
+    whiskyKey: (document.querySelector('#cat-whisky .lb-cat-key') || {}).textContent,
     rental: [...document.querySelectorAll('[data-act="rental"]')].map((a) => a.dataset.via + ' ' + a.getAttribute('href')),
     contact: [...document.querySelectorAll('.lb-info [data-act="phone"], .lb-info [data-act="email"]')].map((a) => a.getAttribute('href')),
     credits: document.querySelectorAll('.lb-credits li').length,
@@ -1187,7 +1188,9 @@ async function promoSite(browser, base) {
     '일곱 죄 순서 = 바 안 포스터 벽 (상징 · 시그니처 · 위스키)', [info.order, info.sigOrder, info.whiskyOrder]);
   check(info.cats === '시그니처 위스키 칵테일 안주 음료' && info.grid['cat-sig'] === 7 && info.grid['cat-whisky'] >= 15 && info.grid['cat-bites'] === 4 && info.grid['cat-bev'] === 5 && info.noPhoto.length === 0,
     '메뉴: 종류 칸 다섯 + 종류별 사진 격자 (모든 칸에 사진)', info.grid);
-  check(info.prices.length === 0, '가격은 어디에도 없음', info.prices);
+  check(info.prices['sig-교'] === '16,000원' && /^G \d{1,3}(,\d{3})* · B \d{1,3}(,\d{3})*$/.test(info.prices['lagavulin-16'] || '') && info.prices['old-fashioned'] === '22,000원' &&
+    info.prices['basil-cheese-mini-pizza'] === '8,000원' && /^\d{1,3}(,\d{3})*원$/.test(info.prices.coke || '') && info.whiskyKey === 'G · 글라스 | B · 보틀',
+    '메뉴 칸마다 가격: 시그니처 16,000원 · 위스키 G/B (G · 글라스 | B · 보틀 안내) · 칵테일 · 안주 · 음료', [info.prices, info.whiskyKey]);
   check(info.credits >= 5, '공용 사진 출처는 메뉴 맨 아래 접어 둠', info.credits);
   check(info.table && info.toQuiz.length === 0, '설문 사이트로 가는 링크 없음 (테이블 질문은 예고만)', info.toQuiz);
   check(['백제고분로41길 42-20', '잠실역 2·8호선 10번 출구', '엘리베이터', '주차', '화–금 19:30 – 02:00', '토 · 일 19:00 – 02:00', '라스트오더 01:00 · 매주 월요일 휴무', '@deadlysins.bar', 'deadly_sins@naver.com', '커버차지 없음', '대관 문의 환영']
@@ -1231,8 +1234,10 @@ async function promoSite(browser, base) {
     const r = el.querySelector('.lb-sheet-panel').getBoundingClientRect();
     return { open: !el.hidden && el.classList.contains('open'), inView: r.top >= 0 && r.top < innerHeight / 2, text: el.innerText, lock: document.documentElement.classList.contains('lb-lock') };
   });
-  check(sh.open && sh.inView && sh.lock && /달모어 15/.test(sh.text) && /하이랜드/.test(sh.text) && /캐스크/.test(sh.text) && !/\d,\d{3}|원\b/.test(sh.text),
-    '사진을 누르면 아래에서 설명 판 (산지 · 도수 · 향 · 맛, 가격 없음)', sh.text.slice(0, 120));
+  const dalPrices = await page.evaluate(() => [...document.querySelectorAll('.lb-sheet-prices div')].map((d) => d.innerText.replace(/\s+/g, ' ')));
+  check(sh.open && sh.inView && sh.lock && /달모어 15/.test(sh.text) && /하이랜드/.test(sh.text) && /캐스크/.test(sh.text) &&
+    dalPrices.length === 2 && /^글라스 \d{1,3}(,\d{3})*원$/.test(dalPrices[0]) && /^보틀 \d{1,3}(,\d{3})*원$/.test(dalPrices[1]),
+    '사진을 누르면 아래에서 설명 판 (산지 · 도수 · 향 · 맛 · 글라스/보틀 가격)', [sh.text.slice(0, 120), dalPrices]);
   check(BEACONS.some((x) => x.body && x.body.act === 'item' && x.body.id === 'dalmore-15'), '어떤 메뉴를 열었는지 기록');
   await page.goBack();
   await page.waitForTimeout(600);
@@ -1240,7 +1245,7 @@ async function promoSite(browser, base) {
   await page.click('#m-sig-교');
   await page.waitForTimeout(700);
   const sig = await page.evaluate(() => document.querySelector('.lb-sheet').innerText);
-  check(/교만의 술/.test(sig) && /깊고 우아한/.test(sig) && /강도/.test(sig), '시그니처: 이름 · 스타일 · 설명 · 향/맛/강도', sig.slice(0, 120));
+  check(/교만의 술/.test(sig) && /깊고 우아한/.test(sig) && /강도/.test(sig) && /글라스\s+16,000원/.test(sig), '시그니처: 이름 · 스타일 · 설명 · 향/맛/강도 · 가격', sig.slice(0, 200));
   await page.keyboard.press('Escape');
   await page.waitForTimeout(600);
   await page.click('#m-cheesecake');
@@ -1272,18 +1277,20 @@ async function promoSite(browser, base) {
   check(promoEn.card[0] !== promoEn.card[1] && promoEn.heads.every((h) => !/^(\w+)\s*\1$/i.test(h)) && /5th floor/.test(promoEn.floor),
     '영어 배너 사이트: 같은 말이 두 번 적히지 않음 · 층수 표기(5th)', promoEn);
   check(/Closed on Mondays/.test(await page.textContent('.lb-info')), '영어: 쉬는 요일 안내가 영업 요일에서 자동으로 (Closed on Mondays)');
+  check(await page.evaluate(() => (document.querySelector('[id="m-sig-교"] .lb-item-price') || {}).textContent) === '16,000 KRW' &&
+    await page.evaluate(() => (document.querySelector('#cat-whisky .lb-cat-key') || {}).textContent) === 'G · glass | B · bottle', '영어: 가격 16,000 KRW · G · glass | B · bottle');
   // 중국어
   await page.evaluate(() => scrollTo(0, 0)); await page.waitForTimeout(400);
   await page.click('#lbLang [data-lang="zh"]');
   await page.evaluate(async () => { for (let y = 0; y <= document.documentElement.scrollHeight; y += 500) { scrollTo(0, y); await new Promise((r) => setTimeout(r, 40)); } scrollTo(0, 0); });
   await page.waitForTimeout(300);
   const promoZh = await page.evaluate(() => ({
-    lang: document.documentElement.lang, title: document.querySelector('#concept h2').textContent, info: document.querySelector('.lb-info').textContent,
+    price: (document.querySelector('[id="m-sig-교"] .lb-item-price') || {}).textContent, lang: document.documentElement.lang, title: document.querySelector('#concept h2').textContent, info: document.querySelector('.lb-info').textContent,
     card: document.querySelector('.lb-card .lb-card-ko').textContent, wide: document.documentElement.scrollWidth > innerWidth + 1,
     tabs: (() => { const n = document.querySelector('.lb-cats'); return n.scrollWidth - n.clientWidth; })()
   }));
-  check(promoZh.lang === 'zh-Hans' && /哪一种罪/.test(promoZh.title) && /每周一休息/.test(promoZh.info) && /周二–周五 19:30 – 02:00周六 · 周日 19:00 – 02:00最后点单 01:00/.test(promoZh.info) && promoZh.card === '傲慢之酒' && !promoZh.wide && promoZh.tabs === 0,
-    '중국어 전환: 제목 · 술 이름(傲慢之酒) · 영업 안내(每周一休息), 옆으로 넘치지 않음', promoZh);
+  check(promoZh.lang === 'zh-Hans' && /哪一种罪/.test(promoZh.title) && /每周一休息/.test(promoZh.info) && /周二–周五 19:30 – 02:00周六 · 周日 19:00 – 02:00最后点单 01:00/.test(promoZh.info) && promoZh.card === '傲慢之酒' && !promoZh.wide && promoZh.tabs === 0 && promoZh.price === '16,000韩元',
+    '중국어 전환: 제목 · 술 이름(傲慢之酒) · 영업 안내(每周一休息) · 가격(16,000韩元), 옆으로 넘치지 않음', promoZh);
   const promoZhKo = await leftoverKorean(page, '#lbLang');
   check(promoZhKo.length === 0, '중국어 화면에 한글이 남지 않음 (배너 사이트 전체)', promoZhKo.slice(0, 6));
   await page.evaluate(() => scrollTo(0, 0)); await page.waitForTimeout(400);
@@ -1295,10 +1302,11 @@ async function promoSite(browser, base) {
     const n = document.querySelector('.lb-cats'), a = [...n.querySelectorAll('a')]; n.scrollLeft = 99999;
     const gap = Math.round(n.getBoundingClientRect().right - a[a.length - 1].getBoundingClientRect().right); n.scrollLeft = 0;
     return { lang: document.documentElement.lang, title: document.querySelector('#concept h2').textContent, info: document.querySelector('.lb-info').textContent,
-      card: document.querySelector('.lb-card .lb-card-ko').textContent, wide: document.documentElement.scrollWidth > innerWidth + 1, gap };
+      card: document.querySelector('.lb-card .lb-card-ko').textContent, wide: document.documentElement.scrollWidth > innerWidth + 1, gap,
+      price: (document.querySelector('[id="m-sig-교"] .lb-item-price') || {}).textContent };
   });
-  check(promoJa.lang === 'ja' && /どの罪/.test(promoJa.title) && /毎週月曜定休/.test(promoJa.info) && /火–金 19:30 – 02:00土 · 日 19:00 – 02:00ラストオーダー 01:00/.test(promoJa.info) && promoJa.card === '傲慢の酒' && !promoJa.wide && promoJa.gap >= 12,
-    '일본어 전환: 제목 · 술 이름(傲慢の酒) · 영업 안내(毎週月曜定休), 옆으로 넘치지 않음 · 메뉴 칸 끝까지 보임', promoJa);
+  check(promoJa.lang === 'ja' && /どの罪/.test(promoJa.title) && /毎週月曜定休/.test(promoJa.info) && /火–金 19:30 – 02:00土 · 日 19:00 – 02:00ラストオーダー 01:00/.test(promoJa.info) && promoJa.card === '傲慢の酒' && !promoJa.wide && promoJa.gap >= 12 && promoJa.price === '16,000ウォン',
+    '일본어 전환: 제목 · 술 이름(傲慢の酒) · 영업 안내(毎週月曜定休) · 가격(16,000ウォン), 옆으로 넘치지 않음 · 메뉴 칸 끝까지 보임', promoJa);
   const promoJaKo = await leftoverKorean(page, '#lbLang');
   check(promoJaKo.length === 0, '일본어 화면에 한글이 남지 않음 (배너 사이트 전체)', promoJaKo.slice(0, 6));
   await page.evaluate(() => scrollTo(0, 0)); await page.waitForTimeout(400);
@@ -1338,7 +1346,8 @@ async function promoSite(browser, base) {
   await o3.ctx.close();
 
   // 모르는 칸(null)은 안 보이고, 사장님이 품절로 바꾸면 메뉴에 '품절'
-  LIVE = { v: 1, at: null, data: { items: { 'lagavulin-16': { soldOut: true } } } };
+  LIVE = { v: 1, at: null, data: { signaturePrice: 17000, items: { 'lagavulin-16': { soldOut: true }, coke: { p: '3,500' }, 'dalmore-15': { g: '30,000', b: '450,000' } },
+    extra: [{ id: 'x-hb01', section: 'cocktails', ko: '논알콜 하이볼', en: 'Non-Alcohol Highball', p: '12,000' }] } };
   const o2 = await open((txt) => txt + '\nwindow.DS_DATA.promo = Object.assign({}, window.DS_DATA.promo, { address: null, station: null, directions: null, parking: null, maps: null, hours: null, hoursNote: null, instagram: null, phone: null, email: null });');
   await o2.page.goto(base + 'promo/index.html', { waitUntil: 'networkidle' });
   await o2.page.waitForTimeout(300);
@@ -1346,10 +1355,13 @@ async function promoSite(browser, base) {
     status: !!document.querySelector('.lb-status'), info: document.querySelector('.lb-info').textContent,
     dim: document.querySelectorAll('.lb-info .lb-dim, .lb-maps, [data-act="instagram"], [data-act="phone"], [data-act="email"]').length,
     rental: !!document.querySelector('[data-act="rental"]'),
-    lag: (document.querySelector('#m-lagavulin-16 .lb-sold') || {}).textContent
+    lag: (document.querySelector('#m-lagavulin-16 .lb-sold') || {}).textContent,
+    prices: [...document.querySelectorAll('[id="m-sig-교"], #m-coke, #m-dalmore-15, #m-x-hb01')].map((b) => b.id + ' ' + (b.querySelector('.lb-item-price') || {}).textContent)
   }));
   check(!st.status && st.dim === 0 && !st.info.includes('영업시간') && st.info.includes('커버차지 없음') && !st.rental, '비워 둔 칸(주소 · 영업시간 · 인스타)은 숨김', st);
   check(st.lag === '품절', '/admin 에서 품절로 바꾸면 홍보 사이트 메뉴 사진에도 품절', st.lag);
+  check(JSON.stringify(st.prices) === JSON.stringify(['m-sig-교 17,000원', 'm-dalmore-15 G 30,000 · B 450,000', 'm-x-hb01 12,000원', 'm-coke 3,500원']),
+    '/admin 에서 바꾼 가격(시그니처 · 위스키 · 음료 · 새 메뉴)이 홍보 사이트에도', st.prices);
   await o2.ctx.close();
   LIVE = { v: 0, at: null, data: null };
 }
