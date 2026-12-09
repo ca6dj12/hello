@@ -169,6 +169,14 @@ function fakeRes() {
   check(wrath && wrath.options === 4 && wrath.pct === 37.5, '죄별 평균 선택률', s2.sinAvg);
   check(s2.previous.length === 1 && s2.previous[0].quiz === 'v1' && s2.previous[0].total === 4, '이전 설문 버전은 따로 요약', s2.previous);
   check(JSON.stringify(s2.quits) === JSON.stringify([{ q: 1, n: 1 }]), '그만둔 문항도 지금 버전 것만', s2.quits);
+  // 문구를 고친 날부터만 보기: ?stats=1&since=YYYY-MM-DD (한국 시간)
+  const statsSince = async (since) => (await call('GET', undefined, { query: { stats: '1', since }, headers: { host: process.env.VERCEL_URL } })).body || {};
+  const today = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
+  const sNow = await statsSince(today), sLater = await statsSince('2999-01-01'), sBad = await statsSince("2026-12-10' or 1=1 --");
+  check(sNow.since === today && sNow.quiz === 'v2' && sNow.results.total === 4 && JSON.stringify(sNow.options) === JSON.stringify(s2.options), '?since=오늘 → 오늘 결과 그대로', sNow.results);
+  check(sLater.since === '2999-01-01' && sLater.quiz === 'v2' && sLater.results.total === 0 && sLater.options.every((o) => o.answered === 0) && s2.days.length === sLater.days.length,
+    '?since=그 뒤 날짜 → 결과 · 선택지는 0 (날짜별 기록 등 나머지는 그대로)', [sLater.results, sLater.options.slice(0, 1)]);
+  check(sBad.since === null && sBad.results.total === 4, '날짜 꼴이 아니면 무시하고 전체', sBad.since);
   delete process.env.VERCEL_URL;
   check((await call('GET', undefined, { query: { stats: '1' }, headers: { host: 'x' } })).code === 404, 'VERCEL_URL 이 없으면 통계 꺼짐');
   process.env.DATABASE_URL = '';

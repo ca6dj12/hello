@@ -21,7 +21,7 @@
     return;
   }
 
-  const VERSION = '2026-12-01b';
+  const VERSION = '2026-12-10a';
   const DATA = window.DS_DATA;
   const I18N = window.DS_I18N;
   const QUIZ = window.DS_QUIZ;

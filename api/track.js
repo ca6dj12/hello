@@ -5,6 +5,7 @@
      GET  /api/track?order=1&quiz=v2   동점일 때 줄 죄의 순서 — 누구나 (손님 화면이 읽는다).
                               그 설문 버전의 최근 결과 100건에서 적게 나온 죄가 앞. 순서만 내보내고 건수는 안 내보낸다.
      GET  /api/track?stats=1  통계 — 배포 전용 주소(…-ca6dj12s-projects.vercel.app)에서만.
+          &since=2026-12-10 을 붙이면 결과 분포 · 선택지 비율 · 동점 처리만 그날(한국 시간)부터의 결과로 센다 (문구를 고친 뒤 효과 보기)
                               결과 · 선택지 선택률은 설문 버전별 (가장 최근 버전이 results · options, 이전 것은 previous).
                               그 주소는 Vercel 로그인(Deployment Protection) 뒤에 있어서
                               팀원만 열 수 있다. 손님이 쓰는 공개 주소에서는 404.
@@ -161,8 +162,11 @@ function quizReport(sins, picks, tieBy) {
   return { total, bySin, ties, tieRate: total ? Math.round(1000 * ties / total) / 10 : 0, tieBy, chi2, options, sinAvg };
 }
 
-async function stats(sql) {
+async function stats(sql, since) {
   const q = (text, params) => sql.query(text, params);
+  // since: 'YYYY-MM-DD' (한국 시간) 부터의 결과만 — 결과 분포 · 선택지 비율 · 동점 처리에만 쓴다. 없으면 전체
+  const from = /^\d{4}-\d{2}-\d{2}$/.test(String(since || '')) ? String(since) : null;
+  const SINCE = (n) => `($${n}::date is null or (${KST})::date >= $${n}::date)`;
   // 지금 설문 버전 = 결과가 있는 버전 중 번호가 가장 큰 것
   // (가장 최근 결과로 고르면, 배포 전에 열어 둔 화면에서 뒤늦게 끝낸 옛 버전 결과 한 건에 통계가 뒤집힌다)
   const seen = await q(`select distinct ${QUIZ_OF} as quiz from deadly_sins_events where type = 'result'`);
@@ -171,7 +175,7 @@ async function stats(sql) {
     q(`select type, count(*)::int as n, count(distinct sid)::int as sessions
        from deadly_sins_events group by type order by n desc`),
     q(`select ${QUIZ_OF} as quiz, sin, count(*)::int as n, count(*) filter (where tie)::int as ties
-       from deadly_sins_events where type = 'result' group by 1, 2`),
+       from deadly_sins_events where type = 'result' and ${SINCE(1)} group by 1, 2`, [from]),
     q(`select to_char(${KST}, 'YYYY-MM-DD') as day,
               count(distinct sid) filter (where type = 'start')::int  as started,
               count(*)            filter (where type = 'result')::int as finished,
@@ -180,7 +184,7 @@ async function stats(sql) {
        from deadly_sins_events group by 1 order by 1 desc limit 30`),
     q(`select p as pick, count(*)::int as n
        from deadly_sins_events, unnest(string_to_array(picks, ' ')) as p
-       where type = 'result' and p <> '' and ${QUIZ_OF} = $1 group by p order by p`, [cur]),
+       where type = 'result' and p <> '' and ${QUIZ_OF} = $1 and ${SINCE(2)} group by p order by p`, [cur, from]),
     q(`select to_char(${KST}, 'MM-DD HH24:MI') as at, sid, type, lang, sin, second, tie, picks, extra->>'quiz' as quiz
        from deadly_sins_events order by id desc limit 40`),
     q(`select to_char(${KST}, 'MM-DD HH24:MI') as at, extra->>'message' as message, extra->>'ua' as ua
@@ -206,12 +210,13 @@ async function stats(sql) {
        from deadly_sins_events where type = 'visit' and extra->>'from' = 'promo'`),
     // 동점을 무엇으로 갈랐나: recent = 서버가 알려 준 "덜 나온 죄" 순서, random = 순서를 못 받아 무작위
     q(`select coalesce(extra->>'tieBy', 'unknown') as by, count(*)::int as n
-       from deadly_sins_events where type = 'result' and tie and ${QUIZ_OF} = $1 group by 1`, [cur])
+       from deadly_sins_events where type = 'result' and tie and ${QUIZ_OF} = $1 and ${SINCE(2)} group by 1`, [cur, from])
   ]);
   const report = quizReport(sins.filter((r) => r.quiz === cur), picks, Object.fromEntries(tieBy.map((r) => [r.by, r.n])));
   const older = [...new Set(sins.map((r) => r.quiz))].filter((v) => v !== cur).sort();
   return {
     generatedAt: new Date().toISOString(),
+    since: from,                  // 결과 분포 · 선택지 비율이 이 날짜부터의 것 (null = 전체)
     quiz: cur,                    // 아래 results · options · sinAvg · quits 는 이 설문 버전의 것
     results: { total: report.total, bySin: report.bySin, ties: report.ties, tieRate: report.tieRate, tieBy: report.tieBy, chi2: report.chi2 },
     options: report.options,      // 문항별 선택지 선택률 + 유효 선택지 수
@@ -260,7 +265,7 @@ module.exports = async function handler(req, res) {
       if (wantStats && !canSeeStats(req)) return res.status(404).end();
       if (!sql) return res.status(200).json({ db: false });
       await ready;
-      if (wantStats) return res.status(200).json(await stats(sql));
+      if (wantStats) return res.status(200).json(await stats(sql, req.query.since));
       const [{ n }] = await sql.query('select count(*)::int as n from deadly_sins_events');
       return res.status(200).json({ db: true, events: n });
     }

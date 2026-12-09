@@ -37,7 +37,9 @@ window.DS_QUIZ = {
       q: { ko: '친구가 인스타에 초호화 호캉스 사진을 올렸다.', en: 'A friend posts photos from a five-star hotel staycation on Instagram.', zh: '朋友在朋友圈晒了超豪华酒店度假的照片。', ja: '友達がインスタに超豪華なホテルステイの写真を上げた。' },
       a: [
         { sin: '질', ko: '어딘지 바로 검색한다. 다음엔 내가 더 좋은 방에 간다.', en: 'I look up the hotel right away. Next time, I’m booking a better room.', zh: '马上搜是哪家酒店。下次我要订更好的房间。', ja: 'どこのホテルか、すぐに検索する。次は自分がもっといい部屋に泊まる。' },
-        { sin: '교', ko: '좋아요만 누른다. 나는 다녀와도 굳이 올리지 않는다.', en: 'I just tap like. When I stay somewhere like that, I don’t need to post about it.', zh: '只点个赞。这种地方我去了也不会特意发。', ja: 'いいねだけ押す。自分は行ってもわざわざ載せない。' },
+        // 2026-12-10 고침: 전에는 "좋아요만 누른다. 나는 다녀와도 굳이 올리지 않는다." — 무난한 답이라 47명 중 64%가 골라 교만 결과가 25.5%로 많았다.
+        //   대놓고 잘난 척하는 답으로 바꿔 교만인 사람만 고르게 (통계는 ?stats=1&since=2026-12-10 으로 고친 뒤만 따로 본다)
+        { sin: '교', ko: '좋아요는 안 누른다. 그 정도 호텔은 나도 가 봤다.', en: 'I don’t tap like. I’ve stayed at places like that myself.', zh: '不点赞。那种酒店我也住过。', ja: 'いいねは押さない。あのくらいのホテルなら、自分も泊まったことがある。' },
         { sin: '탐', ko: '1박에 얼마인지부터 찾아본다. 그 돈으로 뭘 할지 계산한다.', en: 'First I look up the nightly rate. Then I work out what else that money could buy.', zh: '先查一晚多少钱。再算算这笔钱还能干什么。', ja: 'まず1泊いくらか調べる。そのお金で何ができるか計算する。' },
         { sin: '식', ko: '방은 됐고 조식 뷔페 사진을 확대한다. 룸서비스 메뉴가 궁금하다.', en: 'Forget the room. I zoom in on the breakfast buffet and wonder about the room-service menu.', zh: '房间无所谓，先把自助早餐的照片放大看。还想知道客房送餐都有什么。', ja: '部屋はいいから朝食ビュッフェの写真を拡大する。ルームサービスのメニューが気になる。' }
       ]
