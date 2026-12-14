@@ -96,7 +96,7 @@
       menuSig: '招牌特调', menuWhisky: '威士忌', menuCocktails: '鸡尾酒', menuBites: '小食', menuBev: '软饮',
       menuWhiskyNote: '为每一种罪挑选了相配的威士忌', soldOut: '售罄', soldOutNote: '今天已售罄',
       won: '韩元', price: '价格', glass: '单杯', bottle: '整瓶',
-      aroma: '香气', taste: '口感', finish: '余韵', strength: '酒精度', cask: '橡木桶', nose: '闻香', palate: '口感', recipe: '配方', plate: '搭配', close: '关闭',
+      aroma: '香气', taste: '口感', finish: '余韵', strength: '强度', cask: '橡木桶', nose: '闻香', palate: '口感', recipe: '配方', plate: '搭配', close: '关闭',
       photoCredits: '图片来源', photoEdited: '去除背景 · 调整尺寸', photoEditedGray: '去除背景 · 黑白 · 调整尺寸',
       wayKicker: 'FIND US', wayTitle: (f) => '我们在' + f + '楼<br>等你',
       here: (f) => '就在这栋楼的' + f + '楼', map: '在地图中查看',
@@ -148,6 +148,12 @@
   let SIG_PRICE = D.signaturePrice;   // 시그니처 일곱 잔 공통 가격 (숫자)
   // 가격: data.js 의 "24,000" 꼴 (시그니처는 숫자) 뒤에 원 · KRW · 韩元 · ウォン — 설문 사이트 메뉴판과 같은 꼴
   const won = (v) => (v === undefined || v === null || v === '' ? '' : (typeof v === 'number' ? v.toLocaleString('ko-KR') : String(v)) + t('won'));
+  const same = (a, b) => !!a && !!b && String(a).replace(/\s+/g, '') === String(b).replace(/\s+/g, '');
+  const flat = (s) => String(s || '').replace(/\s+/g, '');
+  const koOf = (v) => (typeof v === 'string' ? v : (v && v.ko) || '');
+  const restates = (about, det) => typeof about === 'string' && !!about && !!det && !!det.about && !!det.palate &&
+    flat(about) === flat('맛 ' + koOf(det.palate) + ' / 향 ' + koOf(det.nose) + ' / 피니시 ' + koOf(det.finish) +
+      ' / 강도 ' + koOf(det.strength) + ' — ' + koOf(det.about));
   function applyLive(live) {
     const d = live && live.data;
     if (!d) return;
@@ -161,22 +167,28 @@
       ['hidden', 'soldOut', 'new', 'g', 'b', 'p'].forEach((k) => { if (o[k] !== undefined) it[k] = o[k]; });
       // 고친 한국어 이름 · 설명 (외국어 화면은 원래 번역 그대로) · 사장님이 올린 사진 (접시까지 한 장면이라 꽉 차게)
       if (typeof o.ko === 'string' && o.ko.trim()) it.ko = o.ko;
-      if (typeof o.about === 'string' || o.photo) {
+      // 설명 칸에 "맛 … / 향 … / 피니시 … / 강도 … — 한 줄" 로 적어 둔 것이 data.js 의 칸들과 같으면 원래 칸들을 쓴다 (같은 말 두 번 X)
+      const about = restates(o.about, D.details[it.id]) ? undefined : o.about;
+      if (typeof about === 'string' || o.photo) {
         const base = D.details[it.id] || {}, dd = Object.assign({}, base);
-        if (typeof o.about === 'string') dd.about = o.about ? Object.assign({}, base.about || {}, { ko: o.about }) : null;
+        if (typeof about === 'string') dd.about = about ? Object.assign({}, base.about || {}, { ko: about }) : null;
         if (o.photo) Object.assign(dd, { photo: o.photo, scene: true, photoCredit: null });
         D.details[it.id] = dd;
       }
     });
     Object.keys(items).forEach((id) => { if (id.indexOf('sig:') === 0) SIG_FLAGS[id.slice(4)] = items[id]; });
+    const whiskies = [].concat(...m.whisky.map((w) => w.items), m.final.items);
     (Array.isArray(d.extra) ? d.extra : []).forEach((x) => {
       const sec = String(x.section || '');
+      const isWhisky = sec === 'final' || sec.indexOf('whisky:') === 0;
       const list = sec === 'final' ? m.final.items
-        : sec.indexOf('whisky:') === 0 ? (m.whisky.find((w) => w.sin === sec.slice(7)) || {}).items
+        : isWhisky ? (m.whisky.find((w) => w.sin === sec.slice(7)) || {}).items
         : ['cocktails', 'bites', 'beverages'].includes(sec) ? m[sec] : null;
-      // 기본 메뉴(data.js)에 같은 이름이 이미 있으면 두 번 나오지 않게 건너뛴다
-      const same = (a, b) => !!a && !!b && String(a).replace(/\s+/g, '') === String(b).replace(/\s+/g, '');
-      if (!Array.isArray(list) || !x.id || list.some((it) => it.id === x.id || (!it.added && same(it.ko, x.ko)))) return;
+      if (!Array.isArray(list) || !x.id || list.some((it) => it.id === x.id)) return;
+      // 기본 메뉴(data.js)에 같은 이름이 이미 있으면 그 술 하나로 합친다 (위스키는 죄별 칸 + 한정 칸을 한 묶음으로).
+      // 기본 메뉴를 숨기고 같은 이름을 새로 넣어 두었던 것은 기본 메뉴를 다시 보이게 한다 — 테이블 사이트 enhance.js 와 같은 규칙
+      const twin = (isWhisky ? whiskies : list).find((it) => !it.added && same(it.ko, x.ko));
+      if (twin) { twin.hidden = !!twin.hidden && !!x.hidden; if (x.soldOut) twin.soldOut = true; return; }
       list.push({ id: x.id, ko: x.ko || x.en, en: x.en || x.ko, about: x.about, g: x.g, b: x.b, p: x.p, soldOut: x.soldOut, hidden: x.hidden, new: x.new, added: true });
       if (x.photo) D.details[x.id] = { photo: x.photo, scene: true, photoCredit: null };
     });
@@ -283,7 +295,7 @@
       const prices = byBottle ? [[t('glass'), won(it.g)], [t('bottle'), won(it.b)]].filter((r) => r[1]) : it.p ? [[t('price'), won(it.p)]] : [];
       return Object.assign({ id: it.id, img: d.photo, scene: !!d.scene, name: L10(it) || it.en, alt: other(it), flags: it, detail: d, price, prices,
         sub: L10(d.region) || L10(d.kind), meta: [L10(d.kind), L10(d.region), d.abv].filter(Boolean).join(' · '), about: L10(d.about || it.about),
-        rows: [['cask', L10(d.cask)], ['nose', L10(d.nose)], ['palate', L10(d.palate)], ['finish', L10(d.finish)], ['recipe', L10(d.recipe)], ['plate', L10(d.plate)]] }, extra || {});
+        rows: [['cask', L10(d.cask)], ['nose', L10(d.nose)], ['palate', L10(d.palate)], ['finish', L10(d.finish)], ['strength', L10(d.strength)], ['recipe', L10(d.recipe)], ['plate', L10(d.plate)]] }, extra || {});
     };
     cats.push({ key: 'whisky', title: t('menuWhisky'), en: 'WHISKY', note: t('menuWhiskyNote'), note2: L10(m.whiskyNote).replace(/\s+/g, ' '), items: whisky.map((w) => plain(w.it, { tag: w.tag, quote: w.quote })) });
     cats.push({ key: 'cocktails', title: t('menuCocktails'), en: 'COCKTAILS', items: m.cocktails.filter(shown).map((it) => plain(it, { sub: L10(det(it.id).kind) })) });

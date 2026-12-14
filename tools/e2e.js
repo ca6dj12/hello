@@ -270,7 +270,8 @@ async function run(browser, base, lang) {
   // 자유 이용 사진의 출처는 메뉴판 맨 아래 '사진 출처' 한곳에 (접힌 채로)
   const credits = await page.evaluate(() => {
     const c = document.querySelector('#dsMenu details.ds-credits');
-    const expected = Object.values(DS_DATA.details).filter((d) => d.photo && d.photoCredit).length;
+    const m = DS_DATA.menu, ids = new Set([].concat(...m.whisky.map((w) => w.items), m.final.items, m.cocktails, m.bites, m.beverages).map((x) => x.id));
+    const expected = Object.entries(DS_DATA.details).filter(([id, d]) => ids.has(id) && d.photo && d.photoCredit).length;   // 메뉴에서 내린 병의 상세는 세지 않는다
     return { open: c && c.open, n: c ? c.querySelectorAll('li a[href^="https://commons.wikimedia.org/"]').length : 0, expected };
   });
   check(credits.open === false && credits.n === credits.expected && credits.n > 0, '사진 출처: 메뉴판 맨 아래에 접혀 있음', credits);
@@ -297,17 +298,18 @@ async function run(browser, base, lang) {
   // 메뉴 항목 누르기 → 상세 → 폰 뒤로가기는 상세만 닫음
   const taps = await page.evaluate(() => document.querySelectorAll('#dsMenu button.ds-tap').length);
   check(taps >= 7 + 24, '누를 수 있는 항목 (시그니처 7 + 설명 있는 24)', taps);
-  await page.click('#dsMenu button[data-id="lagavulin-16"]');
+  await page.click('#dsMenu button[data-id="macallan-18"]');
   await page.waitForSelector('#dsItem.open', { timeout: 3000 });
   await page.waitForTimeout(400);
   const item = await page.evaluate(() => ({
+    strength: [...document.querySelectorAll('#dsItem .ds-notes dd')].map((x) => x.textContent).find((x) => /●/.test(x)),
     en: (document.querySelector('#dsItem .ds-item-en') || {}).textContent,
     chips: [...document.querySelectorAll('#dsItem .ds-chips li')].map((x) => x.textContent),
     about: ((document.querySelector('#dsItem .ds-about') || {}).textContent || '').length,
     prices: [...document.querySelectorAll('#dsItem .ds-prices b')].map((x) => x.textContent)
   }));
-  check(item.en === 'Lagavulin 16' && item.chips.includes('43%') && item.about > 10 &&
-    item.prices.length === 2 && item.prices.every((p) => /\d/.test(p)), '위스키 상세: 이름 · 도수 · 설명 · 글라스/보틀 가격', item);
+  check(item.en === 'Macallan 18 Sherry' && item.chips.includes('43%') && item.about > 10 && item.strength === '●●●●○' &&
+    item.prices.length === 2 && item.prices.every((p) => /\d/.test(p)), '위스키 상세: 이름 · 도수 · 설명 · 강도(●●●●○) · 글라스/보틀 가격', item);
   await shot(page, lang + '-menu-item');
 
   // 이 술에 대해 알아보기 → 펼침 / 다시 누르면 접힘
@@ -327,6 +329,14 @@ async function run(browser, base, lang) {
   await page.goBack();
   await page.waitForTimeout(400);
   check(!(await page.$('#dsItem')) && !!(await page.$('#dsMenu.open')), '폰 뒤로가기 → 상세만 닫히고 메뉴는 그대로');
+  // 이야기를 아직 쓰지 않은 술(2026-12-14 새로 들인 셰리 위스키)은 '알아보기' 버튼이 없다 (누르면 오류가 나던 것)
+  await page.click('#dsMenu button[data-id="ardbeg-uigeadail"]');
+  await page.waitForSelector('#dsItem.open', { timeout: 3000 });
+  const fresh = await page.evaluate(() => ({ more: !!document.querySelector('#dsItem [data-ds="more"]'), en: (document.querySelector('#dsItem .ds-item-en') || {}).textContent,
+    strength: [...document.querySelectorAll('#dsItem .ds-notes dd')].map((x) => x.textContent).find((x) => /●/.test(x)) }));
+  check(!fresh.more && fresh.en === 'Ardbeg Uigeadail' && fresh.strength === '●●●●●', '새 셰리 위스키: 강도 줄은 보이고, 이야기가 없으니 알아보기 버튼은 없음', fresh);
+  await page.goBack();
+  await page.waitForTimeout(400);
   await page.click('#dsMenu button[data-id^="sig:"]');
   await page.waitForSelector('#dsItem.open', { timeout: 3000 });
   const sigItem = await page.evaluate(() => ({
@@ -357,7 +367,7 @@ async function run(browser, base, lang) {
   await page.waitForTimeout(400);
 
   // 음료: 사진 · 가격, 적을 맛 정보가 없으니 빈 상자도 없음
-  await page.click('#dsMenu button[data-id="coke"]');
+  await page.click('#dsMenu button[data-id="coke-zero"]');
   await page.waitForSelector('#dsItem.open', { timeout: 3000 });
   await page.waitForFunction(() => { const i = document.querySelector('#dsItem .ds-photo img'); return i && i.complete && i.naturalWidth > 0; }, null, { timeout: 5000 });
   const drink = await page.evaluate(() => ({
@@ -669,7 +679,7 @@ async function collect(browser, base) {
   const p2 = await ctx2.newPage();
   await p2.route('**/data.js', async (route) => {
     const r = await route.fetch();
-    route.fulfill({ response: r, body: (await r.text()).replace('collect: { enabled: true }', 'collect: { enabled: false }') });
+    route.fulfill({ response: r, body: (await r.text()).replace(/("?collect"?\s*:\s*\{\s*"?enabled"?\s*:\s*)true/, '$1false') });
   });
   await p2.goto(base, { waitUntil: 'networkidle' });
   await p2.click('#start');
@@ -695,10 +705,10 @@ async function admin(browser, base) {
   await page.waitForSelector('#editor:not([hidden])', { timeout: 5000 });
   check(await page.isDisabled('#save'), '들어가면 편집 화면, 바꾼 게 없으면 저장 버튼 꺼짐');
 
-  // 라가불린 품절 · 콜라 3,500원 · 소다워터 숨김 · 치즈케이크 NEW 끄기 · 교만 품절 · 시그니처 17,000 · 안주에 새 메뉴
+  // 아드벡 우거다일 품절 · 콜라제로 3,500원 · 소다워터 숨김 · 치즈케이크 NEW 끄기 · 교만 품절 · 시그니처 17,000 · 안주에 새 메뉴
   const card = (ko) => page.locator('.card.row', { has: page.locator('.name', { hasText: ko }) }).first();
-  await card('라가불린 16년').locator('.tg-sold').click();
-  await card('콜라 ').locator('[data-f="p"]').fill('3500');
+  await card('아드벡 우거다일').locator('.tg-sold').click();
+  await card('콜라제로').locator('[data-f="p"]').fill('3500');
   await card('소다워터').locator('.tg', { hasText: '숨김' }).click();
   await card('치즈케이크').locator('.tg', { hasText: 'NEW' }).click();
   await card('PRIDE').locator('.tg-sold').click();
@@ -713,9 +723,9 @@ async function admin(browser, base) {
   await page.click('#save');
   await page.waitForFunction(() => /저장했어요/.test(document.getElementById('barMsg').textContent), null, { timeout: 5000 }).catch(() => {});
   const saved = (ADMIN_POSTS.filter((p) => p.action === 'save').pop() || {}).data || {};
-  check(saved.signaturePrice === 17000 && saved.items && saved.items['lagavulin-16'].soldOut === true && saved.items.coke.p === '3,500' &&
+  check(saved.signaturePrice === 17000 && saved.items && saved.items['ardbeg-uigeadail'].soldOut === true && saved.items['coke-zero'].p === '3,500' &&
     saved.items['soda-water'].hidden === true && saved.items.cheesecake.new === false && saved.items['sig:교'].soldOut === true &&
-    !saved.items['ardbeg-10'], '저장: 기본과 다른 점만 보냄', saved);
+    !saved.items['kilchoman-sanaig'], '저장: 기본과 다른 점만 보냄', saved);
   check(Array.isArray(saved.extra) && saved.extra.length === 1 && saved.extra[0].section === 'bites' && saved.extra[0].p === '9,000' &&
     saved.extra[0].new === true && /^x-[a-z0-9]{4,12}$/.test(saved.extra[0].id), '새 메뉴: 구역 · 가격 · NEW', saved.extra);
   check(/저장했어요/.test(await page.textContent('#barMsg')) && await page.isDisabled('#save'), '저장하면 안내 + 저장 버튼 꺼짐');
@@ -730,8 +740,8 @@ async function admin(browser, base) {
     const price = (id) => (row(id) ? row(id).querySelector('.ds-row-price').textContent : null);
     const nachos = [...document.querySelectorAll('#dsMenu .ds-row')].find((r) => r.textContent.includes('나쵸'));
     return {
-      lagavulin: price('lagavulin-16'), lagSold: row('lagavulin-16').classList.contains('ds-soldout'),
-      coke: price('coke'), soda: !!row('soda-water'), cheeseNew: !!row('cheesecake').querySelector('.ds-new'),
+      lagavulin: price('ardbeg-uigeadail'), lagSold: row('ardbeg-uigeadail').classList.contains('ds-soldout'),
+      coke: price('coke-zero'), soda: !!row('soda-water'), cheeseNew: !!row('cheesecake').querySelector('.ds-new'),
       pride: price('sig:교'), sigNote: document.querySelector('#dsMenu .ds-note').textContent,
       nachos: nachos ? { html: nachos.querySelector('.ds-row-name').innerHTML, price: nachos.querySelector('.ds-row-price').textContent, id: nachos.getAttribute('data-id') } : null
     };
@@ -874,7 +884,7 @@ async function adminPhotos(browser, base) {
   await p.goto(base + 'promo/index.html', { waitUntil: 'networkidle' });
   await p.waitForFunction(() => { const i = document.querySelector('#m-cracker img'); return i && /api\/photo/.test(i.src); }, null, { timeout: 5000 }).catch(() => {});
   await p.evaluate(() => document.getElementById('m-cracker').scrollIntoView());
-  await p.waitForTimeout(600);
+  await p.waitForFunction(() => { const i = document.querySelector('#m-cracker img'); return i && i.complete && i.naturalWidth > 0; }, null, { timeout: 8000 }).catch(() => {});
   const pr = await p.evaluate(() => { const b = document.getElementById('m-cracker'), i = b && b.querySelector('img'); return { src: i && i.src, w: i && i.naturalWidth, scene: b && b.classList.contains('is-scene'), name: b && b.textContent,
     bites: document.querySelectorAll('#cat-bites .lb-item').length }; });
   check(pr.src === PROMO_BASE + photo && pr.w === 900 && pr.scene && /트러플 크래커 플레이트/.test(pr.name) && pr.bites === 5, '배너 사이트 메뉴: 올린 사진 · 고친 이름 · 안주 5개(미니피자 · 새 메뉴 포함)', pr);
@@ -883,7 +893,8 @@ async function adminPhotos(browser, base) {
 }
 
 /* 사장님이 /admin 에서 이미 있는 메뉴와 같은 이름의 새 메뉴를 넣었을 때 (2026-12-01 실제 저장 내용 그대로):
-   손님 화면에는 한 번만 나오고, 관리 화면은 그 칸을 지우라고 알려 주며 지우기 전엔 저장하지 않는다 */
+   손님 화면에는 한 번만 나오고, 관리 화면은 들어오자마자 하나로 합쳐 두고 "저장하면 정리돼요" 라고 알려 준다.
+   새로 칸을 만들어 이미 있는 이름을 적으면 그 칸을 지우라고 알려 주며 지우기 전엔 저장하지 않는다 */
 async function duplicateMenu(browser, base) {
   console.log('\n■ 같은 이름의 새 메뉴 (바질 치즈 미니피자 두 번)');
   const REAL = { extra: [{ p: '12,000', en: 'Non-Alcohol Highball', id: 'x-z7tz4pv', ko: '논알콜 하이볼', section: 'cocktails' },
@@ -926,9 +937,14 @@ async function duplicateMenu(browser, base) {
   await page.goto(base + 'admin.html', { waitUntil: 'networkidle' });
   await page.fill('#pw', ADMIN_KEY); await page.click('#login button');
   await page.waitForSelector('#editor:not([hidden])', { timeout: 5000 });
-  const first = await page.evaluate(() => ({ bar: document.getElementById('barMsg').textContent, dups: [...document.querySelectorAll('.card.is-added .dup')].map((d) => d.closest('.card').querySelector('[data-f="ko"]').value) }));
-  check(/"바질 치즈 미니피자" 이\(가\) 이미 메뉴에 있어요/.test(first.bar) && JSON.stringify(first.dups) === '["바질 치즈 미니피자"]', '관리 화면: 들어가자마자 겹친 메뉴를 알려 주고 그 칸에 빨간 안내', first);
-  await page.locator('.card.row[data-id="lagavulin-16"] .tg-sold').click();
+  const first = await page.evaluate(() => ({ bar: document.getElementById('barMsg').textContent, save: !document.getElementById('save').disabled,
+    added: [...document.querySelectorAll('.card.is-added [data-f="ko"]')].map((i) => i.value), dups: document.querySelectorAll('.dup').length }));
+  check(/겹치던 칸 1개를 하나로 합쳤어요/.test(first.bar) && first.save && JSON.stringify(first.added) === '["논알콜 하이볼"]' && first.dups === 0,
+    '관리 화면: 들어가자마자 겹친 미니피자 칸을 기본 메뉴로 합치고 "저장하면 정리" 안내 (저장 버튼 켜짐)', first);
+  // 새 칸에 이미 있는 이름을 적으면 빨간 안내 + 저장 막음
+  await page.click('.add:has-text("안주에 새 메뉴 추가")');
+  await page.locator('.card.is-added').last().locator('[data-f="ko"]').fill('바질 치즈 미니피자');
+  await page.locator('.card.row[data-id="ardbeg-uigeadail"] .tg-sold').click();
   await page.click('#save'); await page.waitForTimeout(200);
   check(!ADMIN_POSTS.some((p) => p.action === 'save') && /이미 메뉴에 있어요/.test(await page.textContent('#barMsg')), '겹친 칸을 지우기 전엔 저장하지 않음');
   await page.locator('.card.is-added', { has: page.locator('.dup') }).locator('[data-act="del"]').click();
@@ -936,8 +952,82 @@ async function duplicateMenu(browser, base) {
   await page.click('#save');
   await page.waitForFunction(() => /저장했어요/.test(document.getElementById('barMsg').textContent), null, { timeout: 5000 }).catch(() => {});
   const saved = (ADMIN_POSTS.filter((p) => p.action === 'save').pop() || {}).data || {};
-  check(Array.isArray(saved.extra) && saved.extra.length === 1 && saved.extra[0].ko === '논알콜 하이볼' && saved.items && saved.items['lagavulin-16'].soldOut === true && saved.items['octomore-16-3'].g === '77,000',
-    '겹친 칸을 지우고 저장: 논알콜 하이볼 · 다른 고침은 그대로', saved);
+  check(Array.isArray(saved.extra) && saved.extra.length === 1 && saved.extra[0].ko === '논알콜 하이볼' && saved.items && saved.items['ardbeg-uigeadail'].soldOut === true && !saved.items['octomore-16-3'],
+    '겹친 칸을 지우고 저장: 논알콜 하이볼 · 바꾼 품절은 저장 · 메뉴에서 내린 옥토모어의 옛 가격은 정리됨', saved);
+  await a.close();
+  LIVE = { v: 0, at: null, data: null };
+}
+
+/* 2026-12-14 셰리 개편: 사장님이 data.js 에 넣기 전에 관리 화면에 먼저 올려 둔 것 (실제 저장 v21 그대로 — 사진 id · 임시 설명만 바꿈):
+   옛 술을 숨기고 같은 이름의 새 메뉴 15개 + 기존 술 3개의 설명 칸에 "맛 … / 향 … / 피니시 … / 강도 … — 한 줄".
+   data.js 에 같은 술이 들어온 뒤에도 손님 화면은 data.js 그대로 한 번씩 (글렌알라키 15 가 사라지지 않고, 한정 네 병은 한정 칸에),
+   관리 화면은 들어오자마자 합쳐 두고 저장 한 번으로 정리된다 */
+const SHERRY_V21 = {"info":{"hours":[{"days":[2,3,4],"last":"00:30","open":"19:30","close":"01:00"},{"days":[5],"last":"01:00","open":"19:30","close":"02:00"},{"days":[6],"last":"01:00","open":"18:00","close":"02:00"},{"days":[0],"last":"00:30","open":"18:00","close":"01:00"}],"notice":{"ko":"공휴일 전날 02:00 마감 · 당일 18:00 오픈 (Holiday eve 02:00 / Holiday 18:00)"}},"extra":[{"p":"12,000","en":"Non-Alcohol Highball","id":"x-z7tz4pv","ko":"논알콜 하이볼","section":"cocktails"},{"b":"220,000","g":"14,000","en":"Glenfiddich 12 Sherry Cask","id":"x-s00001","ko":"글렌피딕 12 셰리","section":"whisky:질","photo":"api/photo?id=0000000000000002","about":{"ko":"임시 설명 글렌피딕 12 셰리"}},{"b":"280,000","g":"17,000","en":"Macallan 12 Sherry Oak","id":"x-s00002","ko":"맥캘란 12 셰리","section":"whisky:질","photo":"api/photo?id=0000000000000003","about":{"ko":"임시 설명 맥캘란 12 셰리"}},{"b":"600,000","g":"35,000","en":"Blanton's (last bottles)","id":"x-s00003","ko":"블랑톤 (한정)","section":"whisky:질","photo":"api/photo?id=0000000000000004","about":{"ko":"임시 설명 블랑톤 (한정)"}},{"b":"450,000","g":"28,000","en":"Dalmore 15 (last bottles)","id":"x-s00004","ko":"달모어 15년 (한정)","section":"whisky:질","photo":"api/photo?id=0000000000000005","about":{"ko":"임시 설명 달모어 15년 (한정)"}},{"b":"690,000","g":"39,000","en":"Kavalan Solist Oloroso Sherry","id":"x-s00005","ko":"카발란 솔리스트 셰리","section":"whisky:탐","photo":"api/photo?id=0000000000000006","about":{"ko":"임시 설명 카발란 솔리스트 셰리"}},{"b":"380,000","g":"21,000","en":"Glenfarclas 15","id":"x-s00006","ko":"글렌파클라스 15","section":"whisky:식","photo":"api/photo?id=0000000000000007","about":{"ko":"임시 설명 글렌파클라스 15"}},{"b":"400,000","g":"25,000","en":"GlenAllachie 15","id":"x-s00007","ko":"글렌알라키 15","section":"whisky:식","photo":"api/photo?id=0000000000000008","about":{"ko":"임시 설명 글렌알라키 15"}},{"b":"140,000","g":"10,000","en":"Tamnavulin Sherry Cask","id":"x-s00008","ko":"탐나불린 셰리","section":"whisky:나","photo":"api/photo?id=0000000000000009","about":{"ko":"임시 설명 탐나불린 셰리"}},{"b":"180,000","g":"13,000","en":"Nomad Outland","id":"x-s00009","ko":"노마드 아웃랜드","section":"whisky:나","photo":"api/photo?id=000000000000000a","about":{"ko":"임시 설명 노마드 아웃랜드"}},{"b":"310,000","g":"21,000","en":"Kilchoman Sanaig","id":"x-s00010","ko":"킬호만 사닉","section":"whisky:분","photo":"api/photo?id=000000000000000b","about":{"ko":"임시 설명 킬호만 사닉"}},{"b":"390,000","g":"22,000","en":"Ardbeg Uigeadail","id":"x-s00011","ko":"아드벡 우거다일","section":"whisky:분","photo":"api/photo?id=000000000000000c","about":{"ko":"임시 설명 아드벡 우거다일"}},{"b":"250,000","g":"16,000","en":"Glendronach 12","id":"x-s00012","ko":"글렌드로낙 12","section":"whisky:색","photo":"api/photo?id=000000000000000d","about":{"ko":"임시 설명 글렌드로낙 12"}},{"b":"340,000","g":"19,000","en":"Tamdhu 12","id":"x-s00013","ko":"탐두 12","section":"whisky:색","photo":"api/photo?id=000000000000000e","about":{"ko":"임시 설명 탐두 12"}},{"b":"400,000","g":"25,000","en":"Glenmorangie 16 Nectar d'Or (last bottles)","id":"x-s00014","ko":"글렌모렌지 16 넥타 (한정)","section":"whisky:색","photo":"api/photo?id=000000000000000f","about":{"ko":"임시 설명 글렌모렌지 16 넥타 (한정)"}},{"b":"380,000","g":"24,000","en":"Balvenie 14 Caribbean Cask (last bottles)","id":"x-s00015","ko":"발베니 14 캐리비안 (한정)","section":"whisky:색","photo":"api/photo?id=0000000000000010","about":{"ko":"임시 설명 발베니 14 캐리비안 (한정)"}}],"items":{"coke":{"hidden":true},"blantons":{"hidden":true},"ardbeg-10":{"hidden":true},"dewars-12":{"hidden":true},"cheesecake":{"new":false},"dalmore-15":{"hidden":true},"acqua-panna":{"hidden":true},"macallan-18":{"g":"62,000","about":"맛 진한 셰리·오크 / 향 건과일·진저 / 피니시 길고 풍부한 여운 / 강도 ●●●●○ — 18년 숙성의 우아한 셰리, 기념일에 꺼내는 잔"},"makers-mark":{"hidden":true},"lagavulin-16":{"hidden":true},"octomore-16-3":{"g":"77,000","hidden":true},"glendronach-12":{"hidden":true},"glenallachie-15":{"hidden":true},"woodford-reserve":{"hidden":true},"balvenie-14-caribbean":{"hidden":true},"glenmorangie-nectar-dor":{"hidden":true},"glenfarclas-25":{"about":"맛 다크초콜릿·말린 과일 / 향 견과류·오래된 오크 / 피니시 길고 깊은 여운 / 강도 ●●●●○ — 25년 세월이 빚은 실크 같은 셰리, 천천히 음미할 잔"},"aberlour-abunadh":{"about":"맛 진한 셰리·시나몬 / 향 다크초콜릿·오렌지 / 피니시 강하고 긴 스파이스 / 강도 ●●●●● — 물 한 방울 없이 60도대 원액 그대로 즐기는 진한 셰리"}}};
+async function sherryLeftovers(browser, base) {
+  console.log('\n■ 셰리 개편 전에 관리 화면에 먼저 올려 둔 메뉴 (12/14 실제 저장)');
+  LIVE = { v: 21, at: new Date().toISOString(), data: JSON.parse(JSON.stringify(SHERRY_V21)) }; ADMIN_POSTS.length = 0;
+  const sb = { window: {} };
+  require('vm').runInNewContext(fs.readFileSync(path.join(PUBLIC, 'data.js'), 'utf8'), sb);
+  const M = sb.window.DS_DATA.menu;
+  const names = [].concat(...M.whisky.map((w) => w.items), M.final.items).map((it) => it.ko);
+  const limited = M.final.items.map((it) => it.ko);
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ko-KR' });
+  const g = await ctx.newPage();
+  const photoHits = [];
+  g.on('request', (r) => { if (/\/api\/photo/.test(r.url())) photoHits.push(r.url()); });
+  await g.goto(base + '#menu', { waitUntil: 'networkidle' });
+  await g.waitForSelector('#dsMenu.open', { timeout: 5000 });
+  const t = await g.evaluate(() => {
+    const groups = [...document.querySelectorAll('#dsMenu .ds-group')].map((gr) => ({ head: gr.querySelector('.ds-group-head').textContent,
+      rows: [...gr.querySelectorAll('.ds-row-name')].map((n) => n.childNodes[0].textContent.trim()) }));
+    return { groups, whisky: [].concat(...groups.filter((x) => x.rows.length).map((x) => x.rows)) };
+  });
+  const all = [].concat(...t.groups.map((x) => x.rows));
+  const counts = names.map((n) => all.filter((r) => r === n).length);
+  const lim = t.groups.find((x) => /^Limited/.test(x.head)) || { rows: [] };
+  check(counts.every((c) => c === 1) && names.length === 18, '손님 메뉴판: 위스키 18병이 한 번씩 (글렌알라키 15 포함)', names.filter((n, i) => counts[i] !== 1));
+  check(JSON.stringify(lim.rows) === JSON.stringify(limited), '한정 네 병은 한정 칸에', lim);
+  check(photoHits.length === 0, '합친 새 메뉴 칸의 사진은 부르지 않음 (data.js 병 사진)', photoHits);
+  await g.click('#dsMenu button[data-id="macallan-18"]');
+  await g.waitForSelector('#dsItem.open', { timeout: 3000 });
+  const d = await g.evaluate(() => ({ about: (document.querySelector('#dsItem .ds-about') || {}).textContent || '',
+    notes: [...document.querySelectorAll('#dsItem .ds-notes dd')].map((x) => x.textContent), price: [...document.querySelectorAll('#dsItem .ds-prices b')].map((x) => x.textContent) }));
+  check(d.about === '18년 숙성의 우아한 셰리, 기념일에 꺼내는 잔' && d.notes.includes('●●●●○') && d.price[0] === '62,000원', '맥캘란 18: 임시로 적어 둔 "맛 … / 향 …" 대신 원래 칸 (같은 말 두 번 X)', d);
+  await ctx.close();
+  // 1층 배너 사이트
+  const c = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ko-KR' });
+  await c.route(PROMO_BASE + '**', async (route) => {
+    const u = new URL(route.request().url());
+    if (u.pathname === '/api/track') return route.fulfill({ status: 204, body: '' });
+    if (u.pathname === '/api/menu') return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(LIVE) });
+    const file = path.join(PUBLIC, decodeURIComponent(u.pathname));
+    if (!file.startsWith(PUBLIC) || !fs.existsSync(file)) return route.fulfill({ status: 404, body: '' });
+    return route.fulfill({ status: 200, contentType: TYPES[path.extname(file)] || 'application/octet-stream', body: fs.readFileSync(file) });
+  });
+  const pr = await c.newPage();
+  await pr.goto(base + 'promo/index.html', { waitUntil: 'networkidle' });
+  await pr.waitForTimeout(600);
+  const pw = await pr.evaluate(() => [...document.querySelectorAll('#cat-whisky .lb-item')].map((b) => b.textContent));
+  const pcounts = names.map((n) => pw.filter((x) => x.replace(/\s+/g, '').indexOf(n.replace(/\s+/g, '')) >= 0).length);
+  check(pw.length === 18 && pcounts.every((n) => n >= 1), '배너 사이트: 위스키 18병 (겹친 칸 없이, 글렌알라키 15 포함)', { n: pw.length, missing: names.filter((n, i) => !pcounts[i]) });
+  await c.close();
+  // 관리 화면: 들어가면 합쳐 두고, 저장 한 번으로 정리
+  const a = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ko-KR', isMobile: true, hasTouch: true });
+  const page = await a.newPage();
+  page.on('dialog', (x) => x.accept());
+  await page.goto(base + 'admin.html', { waitUntil: 'networkidle' });
+  await page.fill('#pw', ADMIN_KEY); await page.click('#login button');
+  await page.waitForSelector('#editor:not([hidden])', { timeout: 5000 });
+  const first = await page.evaluate(() => ({ bar: document.getElementById('barMsg').textContent, save: !document.getElementById('save').disabled,
+    added: [...document.querySelectorAll('.card.is-added [data-f="ko"]')].map((i) => i.value),
+    hidden: [...document.querySelectorAll('.card.row.is-hidden')].map((x) => x.getAttribute('data-id')) }));
+  check(/겹치던 칸 18개를 하나로 합쳤어요/.test(first.bar) && first.save && JSON.stringify(first.added) === '["논알콜 하이볼"]' && first.hidden.length === 0,
+    '관리 화면: 겹친 새 메뉴 15칸 + 설명 3칸을 합치고 저장 안내, 숨김 풀림', first);
+  await page.click('#save');
+  await page.waitForFunction(() => /저장했어요/.test(document.getElementById('barMsg').textContent), null, { timeout: 5000 }).catch(() => {});
+  const saved = (ADMIN_POSTS.filter((p) => p.action === 'save').pop() || {}).data || {};
+  check(JSON.stringify(saved.extra && saved.extra.map((x) => x.ko)) === '["논알콜 하이볼"]' && JSON.stringify(saved.items) === JSON.stringify({ cheesecake: { new: false } }) &&
+    JSON.stringify(saved.info) === JSON.stringify({ notice: SHERRY_V21.info.notice }), '저장: 논알콜 하이볼 · 치즈케이크 NEW 끔 · 공지만 남음 (영업시간은 이제 data.js 기본값과 같아서 빠짐)', saved);
   await a.close();
   LIVE = { v: 0, at: null, data: null };
 }
@@ -945,10 +1035,10 @@ async function duplicateMenu(browser, base) {
 /* 중국어(간체) · 일본어: 폰 언어가 그 언어면 그 언어로 시작하고, 질문 → 결과 → 시그니처 → 메뉴까지 한글이 남지 않아야 한다 */
 const ZH = { name: '中文', ko: '중국어', code: 'zh', locale: 'zh-CN', html: 'zh-Hans', start: '点击开始', title: /七宗罪/, font: /PingFang SC/,
   text: /[\u4e00-\u9fff]/, run: /[\u4e00-\u9fff]{8,}/, sins: '傲慢 嫉妒 暴怒 懒惰 贪婪 暴食 色欲', drink: /之酒$/, won: '16,000韩元', love: '恋爱',
-  first: 'PRIDE · 傲慢之酒', bite: /芝士蛋糕/, story: /艾雷岛/ };
+  first: 'PRIDE · 傲慢之酒', bite: /芝士蛋糕/, story: /赫雷斯/ };
 const JA = { name: '日本語', ko: '일본어', code: 'ja', locale: 'ja-JP', html: 'ja', start: 'タップしてスタート', title: /七つの大罪/, font: /Hiragino Sans/,
   text: /[\u3040-\u30ff]/, run: /[\u3040-\u30ff\u4e00-\u9fff]{8,}/, sins: '傲慢 嫉妬 憤怒 怠惰 強欲 暴食 色欲', drink: /の酒$/, won: '16,000ウォン', love: '恋愛',
-  first: 'PRIDE · 傲慢の酒', bite: /チーズケーキ/, story: /アイラ/ };
+  first: 'PRIDE · 傲慢の酒', bite: /チーズケーキ/, story: /ヘレス/ };
 async function cjk(browser, base, C) {
   console.log('\n■ ' + C.name);
   const ctx = await browser.newContext({ viewport: { width: 360, height: 740 }, deviceScaleFactor: 2, locale: C.locale });
@@ -996,13 +1086,13 @@ async function cjk(browser, base, C) {
   await page.waitForSelector('#dsMenu.open', { timeout: 3000 });
   await page.waitForTimeout(400);
   const menu = await page.evaluate(() => ({ first: document.querySelector('#dsMenu .ds-sig .ds-row-name').childNodes[0].textContent.trim(),
-    whisky: (document.querySelector('#dsMenu button[data-id="lagavulin-16"] .ds-row-name') || {}).textContent,
+    whisky: (document.querySelector('#dsMenu button[data-id="macallan-18"] .ds-row-name') || {}).textContent,
     bite: (document.querySelector('#dsMenu button[data-id="cheesecake"] .ds-row-name') || {}).textContent }));
-  check(menu.first === C.first && /^Lagavulin 16/.test(menu.whisky || '') && C.bite.test(menu.bite || '') && /Cheesecake/.test(menu.bite || ''),
+  check(menu.first === C.first && /^Macallan 18 Sherry/.test(menu.whisky || '') && C.bite.test(menu.bite || '') && /Cheesecake/.test(menu.bite || ''),
     `메뉴판: 일곱 잔은 ${C.first}, 위스키는 병에 적힌 영어 이름, 안주는 ${C.ko} + 영어`, menu);
   await page.evaluate(async () => { const m = document.getElementById('dsMenu'); for (let y = 0; y <= m.scrollHeight; y += 300) { m.scrollTop = y; await new Promise((r) => setTimeout(r, 30)); } m.scrollTop = 0; });
   await englishOnly(page, 'en', C.name + ' 메뉴판');
-  await page.click('#dsMenu button[data-id="lagavulin-16"]');
+  await page.click('#dsMenu button[data-id="macallan-18"]');
   await page.waitForSelector('#dsItem.open', { timeout: 3000 });
   await page.click('#dsItem [data-ds="more"]');
   await page.waitForSelector('#dsItem .ds-story .ds-layers li', { timeout: 5000 });
@@ -1044,11 +1134,13 @@ async function shopInfo(browser, base) {
     clipped: [...document.querySelectorAll('#sec-info input, #sec-info button')].some((i) => i.getBoundingClientRect().right > innerWidth)
   }));
   const g0 = await groups();
-  check(JSON.stringify(g0) === JSON.stringify([{ days: '2345', other: '60', open: '19:30', close: '02:00', last: '01:00' }, { days: '60', other: '2345', open: '19:00', close: '02:00', last: '01:00' }]) &&
-    first.phone === '0507-1304-6522' && first.saveOff && first.dels === 2 && first.add && !first.clipped,
-    '가게 정보 칸에 지금 값: 시간대 1 화–금 19:30–02:00 · 시간대 2 토 · 일 19:00–02:00 · 라스트오더 01:00 · 전화 (화면 밖으로 나가는 칸 없음)', [g0, first]);
-  check(first.preview === '손님 화면: 화–금 19:30 – 02:00 / 토 · 일 19:00 – 02:00 · 라스트오더 01:00 · 매주 월요일 휴무' && first.jump === '가게 정보 시그니처 위스키 칵테일 안주 음료',
-    '손님 화면 미리보기 · 위쪽 바로가기', first);
+  // 기본값(2026-12-14): 화–목 19:30–01:00 LO 00:30 · 금 19:30–02:00 LO 01:00 · 토 18:00–02:00 LO 01:00 · 일 18:00–01:00 LO 00:30 · 월 휴무
+  check(JSON.stringify(g0) === JSON.stringify([{ days: '234', other: '560', open: '19:30', close: '01:00', last: '00:30' }, { days: '5', other: '23460', open: '19:30', close: '02:00', last: '01:00' },
+    { days: '6', other: '23450', open: '18:00', close: '02:00', last: '01:00' }, { days: '0', other: '23456', open: '18:00', close: '01:00', last: '00:30' }]) &&
+    first.phone === '0507-1304-6522' && first.saveOff && first.dels === 4 && first.add && !first.clipped,
+    '가게 정보 칸에 지금 값: 화–목 · 금 · 토 · 일 네 시간대 · 전화 (화면 밖으로 나가는 칸 없음)', [g0, first]);
+  check(first.preview === '손님 화면: 화–목 19:30 – 01:00 (라스트오더 00:30) / 금 19:30 – 02:00 (라스트오더 01:00) / 토 18:00 – 02:00 (라스트오더 01:00) / 일 18:00 – 01:00 (라스트오더 00:30) · 매주 월요일 휴무' &&
+    first.jump === '가게 정보 시그니처 위스키 칵테일 안주 음료', '손님 화면 미리보기 · 위쪽 바로가기', first);
   const adminText = await page.evaluate(() => document.getElementById('editor').innerText);
   check(!/[぀-ヿ一-鿿]/.test(adminText) && !/English|中文|日本語/.test(adminText), '관리 페이지는 한국어만 (외국어 입력 칸 없음)', (adminText.match(/.{0,20}(English|中文|日本語|[぀-ヿ一-鿿]).{0,20}/) || [])[0]);
   // 잘못 넣으면 저장하지 않고 어느 시간대인지 알려 준다
@@ -1056,24 +1148,25 @@ async function shopInfo(browser, base) {
   await page.click('#save'); await page.waitForTimeout(250);
   check(/^시간대 2: 라스트오더는/.test(await page.textContent('#barMsg')) && !ADMIN_POSTS.some((p) => p.action === 'save'), '라스트오더가 영업시간 밖이면 저장하지 않고 어느 시간대인지 알려 줌', await page.textContent('#barMsg'));
   await page.fill('[data-h="1"][data-hf="last"]', '01:00');
-  // 한 요일은 한 시간대에만: 시간대 1 에서 토요일을 누르면 시간대 2 에서 빠져 이리로 온다 (다시 누르면 되돌릴 수 있다)
-  await page.click('#sec-info label.tg:has(input[data-h="0"][data-day="6"])');
+  // 한 요일은 한 시간대에만: 시간대 1 에서 금요일을 누르면 시간대 2 에서 빠져 이리로 온다 (다시 누르면 되돌릴 수 있다)
+  await page.click('#sec-info label.tg:has(input[data-h="0"][data-day="5"])');
   const moved = await groups();
-  check(moved[0].days === '23456' && moved[1].days === '0' && moved[1].other === '23456', '다른 시간대의 요일을 누르면 이 시간대로 옮겨 옴 (저쪽에는 점선으로 표시)', moved);
-  await page.click('#sec-info label.tg:has(input[data-h="1"][data-day="6"])');
-  check((await groups())[1].days === '60', '되돌리기: 시간대 2 에서 다시 누르면 토요일이 돌아감', await groups());
+  check(moved[0].days === '2345' && moved[1].days === '' && moved[1].other === '234560', '다른 시간대의 요일을 누르면 이 시간대로 옮겨 옴 (저쪽에는 점선으로 표시)', moved);
+  await page.click('#sec-info label.tg:has(input[data-h="1"][data-day="5"])');
+  check((await groups())[1].days === '5' && (await groups())[0].days === '234', '되돌리기: 시간대 2 에서 다시 누르면 금요일이 돌아감', await groups());
   // 시간대 추가 → 요일이 비어 있으면 알려 줌 → 지우기
   await page.click('#sec-info [data-act="hadd"]');
-  const three = await groups();
-  check(three.length === 3 && three[2].days === '' && three[2].open === '19:00' && /^시간대 3: 요일을 골라/.test(await page.textContent('#hoursPreview')),
-    '시간대 추가: 시간은 위 시간대를 가져오고, 요일을 고르기 전엔 미리보기에 알림', [three, await page.textContent('#hoursPreview')]);
-  await page.click('#sec-info [data-act="hdel"][data-h="2"]');
-  check((await groups()).length === 2, '시간대 지우기');
+  const five = await groups();
+  check(five.length === 5 && five[4].days === '' && five[4].open === '18:00' && five[4].last === '00:30' && /^시간대 5: 요일을 골라/.test(await page.textContent('#hoursPreview')),
+    '시간대 추가: 시간은 위 시간대를 가져오고, 요일을 고르기 전엔 미리보기에 알림', [five, await page.textContent('#hoursPreview')]);
+  await page.click('#sec-info [data-act="hdel"][data-h="4"]');
+  check((await groups()).length === 4, '시간대 지우기');
   // 월–금 19:00–03:00 (라스트오더 02:30) / 토 18:00–02:00 (라스트오더 01:00) · 일요일 휴무, 공지, 전화 비움
-  await page.click('#sec-info label.tg:has(input[data-h="0"][data-day="1"])');
-  await page.click('#sec-info label.tg:has(input[data-h="1"][data-day="0"])');
+  await page.click('#sec-info [data-act="hdel"][data-h="3"]');                   // 일요일 시간대를 지우면 일요일은 쉬는 날
+  await page.click('#sec-info label.tg:has(input[data-h="0"][data-day="1"])');  // 월요일 영업
+  await page.click('#sec-info label.tg:has(input[data-h="0"][data-day="5"])');  // 금요일을 시간대 1 로 → 시간대 2 가 비면
+  await page.click('#sec-info [data-act="hdel"][data-h="1"]');                   //   그 시간대를 지운다
   await page.fill('[data-h="0"][data-hf="open"]', '19:00'); await page.fill('[data-h="0"][data-hf="close"]', '03:00'); await page.fill('[data-h="0"][data-hf="last"]', '02:30');
-  await page.fill('[data-h="1"][data-hf="open"]', '18:00'); await page.fill('[data-h="1"][data-hf="last"]', '01:00');
   await page.fill('[data-i="noticeKo"]', '12/25 휴무');
   await page.fill('[data-i="phone"]', '');
   await page.fill('[data-i="instagram"]', 'https://www.instagram.com/deadlysins.5f/?hl=ko');
@@ -1170,7 +1263,7 @@ async function promoSite(browser, base) {
     grid: Object.fromEntries([...document.querySelectorAll('.lb-cat')].map((c) => [c.id, c.querySelectorAll('.lb-item').length])),
     noPhoto: [...document.querySelectorAll('.lb-item')].filter((b) => !b.querySelector('.lb-item-img img')).map((b) => b.id),
     // 가격 (2026-12-06 부터 싣는다): 메뉴 칸 이름 아래
-    prices: Object.fromEntries(['sig-교', 'lagavulin-16', 'old-fashioned', 'basil-cheese-mini-pizza', 'coke'].map((id) => [id, (document.querySelector('[id="m-' + id + '"] .lb-item-price') || {}).textContent || null])),
+    prices: Object.fromEntries(['sig-교', 'ardbeg-uigeadail', 'old-fashioned', 'basil-cheese-mini-pizza', 'coke-zero'].map((id) => [id, (document.querySelector('[id="m-' + id + '"] .lb-item-price') || {}).textContent || null])),
     whiskyKey: (document.querySelector('#cat-whisky .lb-cat-key') || {}).textContent,
     rental: [...document.querySelectorAll('[data-act="rental"]')].map((a) => a.dataset.via + ' ' + a.getAttribute('href')),
     contact: [...document.querySelectorAll('.lb-info [data-act="phone"], .lb-info [data-act="email"]')].map((a) => a.getAttribute('href')),
@@ -1186,14 +1279,14 @@ async function promoSite(browser, base) {
   check(info.concept < info.vh, '첫 화면에서 바로 "오늘 밤, 당신은 어떤 죄를 삼키시겠습니까?"가 보임', info.concept);
   check(info.order === '교만 질투 탐욕 폭식 분노 색욕 나태' && info.sigOrder === '교질탐식분색나' && info.whiskyOrder.startsWith('교만 질투 탐욕 폭식 분노 색욕 나태'),
     '일곱 죄 순서 = 바 안 포스터 벽 (상징 · 시그니처 · 위스키)', [info.order, info.sigOrder, info.whiskyOrder]);
-  check(info.cats === '시그니처 위스키 칵테일 안주 음료' && info.grid['cat-sig'] === 7 && info.grid['cat-whisky'] >= 15 && info.grid['cat-bites'] === 4 && info.grid['cat-bev'] === 5 && info.noPhoto.length === 0,
+  check(info.cats === '시그니처 위스키 칵테일 안주 음료' && info.grid['cat-sig'] === 7 && info.grid['cat-whisky'] >= 15 && info.grid['cat-bites'] === 4 && info.grid['cat-bev'] === 3 && info.noPhoto.length === 0,
     '메뉴: 종류 칸 다섯 + 종류별 사진 격자 (모든 칸에 사진)', info.grid);
-  check(info.prices['sig-교'] === '16,000원' && /^G \d{1,3}(,\d{3})* · B \d{1,3}(,\d{3})*$/.test(info.prices['lagavulin-16'] || '') && info.prices['old-fashioned'] === '22,000원' &&
-    info.prices['basil-cheese-mini-pizza'] === '8,000원' && /^\d{1,3}(,\d{3})*원$/.test(info.prices.coke || '') && info.whiskyKey === 'G · 글라스 | B · 보틀',
+  check(info.prices['sig-교'] === '16,000원' && /^G \d{1,3}(,\d{3})* · B \d{1,3}(,\d{3})*$/.test(info.prices['ardbeg-uigeadail'] || '') && info.prices['old-fashioned'] === '22,000원' &&
+    info.prices['basil-cheese-mini-pizza'] === '8,000원' && /^\d{1,3}(,\d{3})*원$/.test(info.prices['coke-zero'] || '') && /^G · 글라스 \| B · 보틀 · 강도는 5단계/.test(info.whiskyKey || ''),
     '메뉴 칸마다 가격: 시그니처 16,000원 · 위스키 G/B (G · 글라스 | B · 보틀 안내) · 칵테일 · 안주 · 음료', [info.prices, info.whiskyKey]);
-  check(info.credits >= 5, '공용 사진 출처는 메뉴 맨 아래 접어 둠', info.credits);
+  check(info.credits >= 3, '공용 사진 출처는 메뉴 맨 아래 접어 둠', info.credits);
   check(info.table && info.toQuiz.length === 0, '설문 사이트로 가는 링크 없음 (테이블 질문은 예고만)', info.toQuiz);
-  check(['백제고분로41길 42-20', '잠실역 2·8호선 10번 출구', '엘리베이터', '주차', '화–금 19:30 – 02:00', '토 · 일 19:00 – 02:00', '라스트오더 01:00 · 매주 월요일 휴무', '@deadlysins.bar', 'deadly_sins@naver.com', '커버차지 없음', '대관 문의 환영']
+  check(['백제고분로41길 42-20', '잠실역 2·8호선 10번 출구', '엘리베이터', '주차', '화–목 19:30 – 01:00 라스트오더 00:30', '금 19:30 – 02:00 라스트오더 01:00', '토 18:00 – 02:00 라스트오더 01:00', '일 18:00 – 01:00 라스트오더 00:30', '매주 월요일 휴무', '@deadlysins.bar', 'deadly_sins@naver.com', '커버차지 없음', '대관 문의 환영']
     .every((w) => info.info.includes(w)), '오시는 길: 주소 · 역 · 엘리베이터 · 주차 · 영업시간 · 인스타 · 메일 · 커버차지 없음 · 대관 문의', info.info);
   // 전화는 data.js 에 번호가 있을 때만 (가상번호를 받기 전엔 비어 있음 — 아래에서 번호를 넣어 따로 확인)
   const tel = await page.evaluate(() => (window.DS_DATA.promo.phone ? 'tel:' + window.DS_DATA.promo.phone.replace(/[^\d+]/g, '') : ''));
@@ -1202,7 +1295,7 @@ async function promoSite(browser, base) {
     '바 안 사진 아래 "대관 문의 환영": 인스타 DM · (전화) · 메일', info.rental);
   check(info.maps.length === 2 && /네이버 지도.*naver\.me/.test(info.maps[0]) && /카카오맵.*kko\.to/.test(info.maps[1]) && info.ig === 'https://www.instagram.com/deadlysins.bar/',
     '지도 버튼 둘(네이버 · 카카오) · 인스타 링크', info.maps.concat(info.ig));
-  check(await status(page) === '● 지금 영업 중 · 새벽 2시까지', '화요일 밤 9시: 오시는 길의 영업시간에 "지금 영업 중"', await status(page));
+  check(await status(page) === '● 지금 영업 중 · 새벽 1시까지', '화요일 밤 9시: 오시는 길의 영업시간에 "지금 영업 중" (화–목은 새벽 1시까지)', await status(page));
   check(BEACONS.some((x) => x.body && x.body.type === 'visit' && x.body.act === 'open' && x.body.from === 'promo'), '들어오면 방문 기록 (설문 사이트의 기록 API 로)');
 
   const dockY = () => page.evaluate(() => new DOMMatrixReadOnly(getComputedStyle(document.getElementById('lbDock')).transform).m42);
@@ -1278,7 +1371,7 @@ async function promoSite(browser, base) {
     '영어 배너 사이트: 같은 말이 두 번 적히지 않음 · 층수 표기(5th)', promoEn);
   check(/Closed on Mondays/.test(await page.textContent('.lb-info')), '영어: 쉬는 요일 안내가 영업 요일에서 자동으로 (Closed on Mondays)');
   check(await page.evaluate(() => (document.querySelector('[id="m-sig-교"] .lb-item-price') || {}).textContent) === '16,000 KRW' &&
-    await page.evaluate(() => (document.querySelector('#cat-whisky .lb-cat-key') || {}).textContent) === 'G · glass | B · bottle', '영어: 가격 16,000 KRW · G · glass | B · bottle');
+    /^G · glass \| B · bottle · Intensity is a 5-point scale/.test(await page.evaluate(() => (document.querySelector('#cat-whisky .lb-cat-key') || {}).textContent) || ''), '영어: 가격 16,000 KRW · G · glass | B · bottle · 강도 안내');
   // 중국어
   await page.evaluate(() => scrollTo(0, 0)); await page.waitForTimeout(400);
   await page.click('#lbLang [data-lang="zh"]');
@@ -1289,7 +1382,7 @@ async function promoSite(browser, base) {
     card: document.querySelector('.lb-card .lb-card-ko').textContent, wide: document.documentElement.scrollWidth > innerWidth + 1,
     tabs: (() => { const n = document.querySelector('.lb-cats'); return n.scrollWidth - n.clientWidth; })()
   }));
-  check(promoZh.lang === 'zh-Hans' && /哪一种罪/.test(promoZh.title) && /每周一休息/.test(promoZh.info) && /周二–周五 19:30 – 02:00周六 · 周日 19:00 – 02:00最后点单 01:00/.test(promoZh.info) && promoZh.card === '傲慢之酒' && !promoZh.wide && promoZh.tabs === 0 && promoZh.price === '16,000韩元',
+  check(promoZh.lang === 'zh-Hans' && /哪一种罪/.test(promoZh.title) && /每周一休息/.test(promoZh.info) && /周二–周四 19:30 – 01:00 最后点单 00:30周五 19:30 – 02:00 最后点单 01:00周六 18:00 – 02:00 最后点单 01:00周日 18:00 – 01:00 最后点单 00:30每周一休息/.test(promoZh.info) && promoZh.card === '傲慢之酒' && !promoZh.wide && promoZh.tabs === 0 && promoZh.price === '16,000韩元',
     '중국어 전환: 제목 · 술 이름(傲慢之酒) · 영업 안내(每周一休息) · 가격(16,000韩元), 옆으로 넘치지 않음', promoZh);
   const promoZhKo = await leftoverKorean(page, '#lbLang');
   check(promoZhKo.length === 0, '중국어 화면에 한글이 남지 않음 (배너 사이트 전체)', promoZhKo.slice(0, 6));
@@ -1305,7 +1398,7 @@ async function promoSite(browser, base) {
       card: document.querySelector('.lb-card .lb-card-ko').textContent, wide: document.documentElement.scrollWidth > innerWidth + 1, gap,
       price: (document.querySelector('[id="m-sig-교"] .lb-item-price') || {}).textContent };
   });
-  check(promoJa.lang === 'ja' && /どの罪/.test(promoJa.title) && /毎週月曜定休/.test(promoJa.info) && /火–金 19:30 – 02:00土 · 日 19:00 – 02:00ラストオーダー 01:00/.test(promoJa.info) && promoJa.card === '傲慢の酒' && !promoJa.wide && promoJa.gap >= 12 && promoJa.price === '16,000ウォン',
+  check(promoJa.lang === 'ja' && /どの罪/.test(promoJa.title) && /毎週月曜定休/.test(promoJa.info) && /火–木 19:30 – 01:00 ラストオーダー 00:30金 19:30 – 02:00 ラストオーダー 01:00土 18:00 – 02:00 ラストオーダー 01:00日 18:00 – 01:00 ラストオーダー 00:30毎週月曜定休/.test(promoJa.info) && promoJa.card === '傲慢の酒' && !promoJa.wide && promoJa.gap >= 12 && promoJa.price === '16,000ウォン',
     '일본어 전환: 제목 · 술 이름(傲慢の酒) · 영업 안내(毎週月曜定休) · 가격(16,000ウォン), 옆으로 넘치지 않음 · 메뉴 칸 끝까지 보임', promoJa);
   const promoJaKo = await leftoverKorean(page, '#lbLang');
   check(promoJaKo.length === 0, '일본어 화면에 한글이 남지 않음 (배너 사이트 전체)', promoJaKo.slice(0, 6));
@@ -1315,14 +1408,15 @@ async function promoSite(browser, base) {
   check(errors.length === 0, '홍보 사이트 스크립트 오류 · 404 없음', errors);
   await ctx.close();
 
-  // 시각마다 첫 화면의 영업 상태 (화–금 19:30–02:00 · 토 · 일 19:00–02:00, 라스트오더 01:00, 월요일 휴무 · 한국 시간)
+  // 시각마다 첫 화면의 영업 상태 (화–목 19:30–01:00 LO 00:30 · 금 19:30–02:00 LO 01:00 · 토 18:00–02:00 LO 01:00 · 일 18:00–01:00 LO 00:30 · 월 휴무 · 한국 시간)
   const WHEN = [
     ['2026-10-27T06:00:00Z', '○ 오늘 오후 7시 30분 오픈', '화요일 오후 3시'],
-    ['2026-10-27T15:30:00Z', '● 지금 영업 중 · 새벽 2시까지', '화요일 영업 중 새벽 0:30'],
-    ['2026-10-27T16:15:00Z', '○ 오늘 주문은 마감됐어요', '화요일 영업 중 새벽 1:15 (라스트오더 지남)'],
-    ['2026-10-27T17:30:00Z', '○ 오늘 오후 7시 30분 오픈', '수요일 새벽 2:30 (닫은 뒤)'],
-    ['2026-10-31T06:00:00Z', '○ 오늘 오후 7시 오픈', '토요일 오후 3시 (주말은 7시)'],
-    ['2026-10-25T15:30:00Z', '● 지금 영업 중 · 새벽 2시까지', '월요일 새벽 0:30 (일요일 영업이 이어짐)'],
+    ['2026-10-27T15:00:00Z', '● 지금 영업 중 · 새벽 1시까지', '화요일 영업 중 자정'],
+    ['2026-10-27T15:45:00Z', '○ 오늘 주문은 마감됐어요', '화요일 영업 중 새벽 0:45 (라스트오더 00:30 지남)'],
+    ['2026-10-27T16:30:00Z', '○ 오늘 오후 7시 30분 오픈', '수요일 새벽 1:30 (화요일 영업이 1시에 끝난 뒤)'],
+    ['2026-10-30T16:30:00Z', '○ 오늘 주문은 마감됐어요', '토요일 새벽 1:30 (금요일 영업 중, 라스트오더 01:00 지남)'],
+    ['2026-10-31T06:00:00Z', '○ 오늘 오후 6시 오픈', '토요일 오후 3시 (토 · 일은 6시)'],
+    ['2026-10-25T15:00:00Z', '● 지금 영업 중 · 새벽 1시까지', '월요일 자정 (일요일 영업이 이어짐)'],
     ['2026-10-26T06:00:00Z', '○ 오늘은 쉬어요 · 내일 오후 7시 30분 오픈', '월요일 오후 3시 (휴무)']
   ];
   for (const [at, want, what] of WHEN) {
@@ -1346,7 +1440,7 @@ async function promoSite(browser, base) {
   await o3.ctx.close();
 
   // 모르는 칸(null)은 안 보이고, 사장님이 품절로 바꾸면 메뉴에 '품절'
-  LIVE = { v: 1, at: null, data: { signaturePrice: 17000, items: { 'lagavulin-16': { soldOut: true }, coke: { p: '3,500' }, 'dalmore-15': { g: '30,000', b: '450,000' } },
+  LIVE = { v: 1, at: null, data: { signaturePrice: 17000, items: { 'ardbeg-uigeadail': { soldOut: true }, 'coke-zero': { p: '3,500' }, 'dalmore-15': { g: '30,000', b: '450,000' } },
     extra: [{ id: 'x-hb01', section: 'cocktails', ko: '논알콜 하이볼', en: 'Non-Alcohol Highball', p: '12,000' }] } };
   const o2 = await open((txt) => txt + '\nwindow.DS_DATA.promo = Object.assign({}, window.DS_DATA.promo, { address: null, station: null, directions: null, parking: null, maps: null, hours: null, hoursNote: null, instagram: null, phone: null, email: null });');
   await o2.page.goto(base + 'promo/index.html', { waitUntil: 'networkidle' });
@@ -1355,12 +1449,12 @@ async function promoSite(browser, base) {
     status: !!document.querySelector('.lb-status'), info: document.querySelector('.lb-info').textContent,
     dim: document.querySelectorAll('.lb-info .lb-dim, .lb-maps, [data-act="instagram"], [data-act="phone"], [data-act="email"]').length,
     rental: !!document.querySelector('[data-act="rental"]'),
-    lag: (document.querySelector('#m-lagavulin-16 .lb-sold') || {}).textContent,
-    prices: [...document.querySelectorAll('[id="m-sig-교"], #m-coke, #m-dalmore-15, #m-x-hb01')].map((b) => b.id + ' ' + (b.querySelector('.lb-item-price') || {}).textContent)
+    lag: (document.querySelector('#m-ardbeg-uigeadail .lb-sold') || {}).textContent,
+    prices: [...document.querySelectorAll('[id="m-sig-교"], #m-coke-zero, #m-dalmore-15, #m-x-hb01')].map((b) => b.id + ' ' + (b.querySelector('.lb-item-price') || {}).textContent)
   }));
   check(!st.status && st.dim === 0 && !st.info.includes('영업시간') && st.info.includes('커버차지 없음') && !st.rental, '비워 둔 칸(주소 · 영업시간 · 인스타)은 숨김', st);
   check(st.lag === '품절', '/admin 에서 품절로 바꾸면 홍보 사이트 메뉴 사진에도 품절', st.lag);
-  check(JSON.stringify(st.prices) === JSON.stringify(['m-sig-교 17,000원', 'm-dalmore-15 G 30,000 · B 450,000', 'm-x-hb01 12,000원', 'm-coke 3,500원']),
+  check(JSON.stringify(st.prices) === JSON.stringify(['m-sig-교 17,000원', 'm-dalmore-15 G 30,000 · B 450,000', 'm-x-hb01 12,000원', 'm-coke-zero 3,500원']),
     '/admin 에서 바꾼 가격(시그니처 · 위스키 · 음료 · 새 메뉴)이 홍보 사이트에도', st.prices);
   await o2.ctx.close();
   LIVE = { v: 0, at: null, data: null };
@@ -1402,6 +1496,7 @@ let SIGNATURE_EN = {};
     if (!TARGET) await admin(browser, base);     // 마찬가지로 /api/menu 를 로컬 서버가 대신 받는다
     if (!TARGET) await adminPhotos(browser, base);   // 메뉴 사진 올리기 · 이름 · 설명 고치기
     if (!TARGET) await duplicateMenu(browser, base); // 이미 있는 메뉴와 같은 이름의 새 메뉴
+    if (!TARGET) await sherryLeftovers(browser, base); // 셰리 개편 전에 관리 화면에 먼저 올려 둔 메뉴
     await reducedMotion(browser, base);
     if (!TARGET) await promoSite(browser, base); // 방문 기록 · 그림을 로컬로 돌려서 하는 검사라 로컬에서만
     if (!TARGET) await shopInfo(browser, base);  // /admin 에서 고친 가게 정보가 배너 사이트에 나오는지

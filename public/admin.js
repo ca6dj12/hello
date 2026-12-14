@@ -38,8 +38,15 @@
   // "23000" · "23,000원" → "23,000". 비었거나 숫자가 아니면 ''
   const fmt = (v) => { const n = Number(String(v || '').replace(/[^\d]/g, '')); return String(v || '').replace(/[^\d]/g, '') === '' ? '' : n.toLocaleString('en-US'); };
   const sameName = (a, b) => !!String(a || '').trim() && String(a || '').replace(/\s+/g, '') === String(b || '').replace(/\s+/g, '');
-  // 새로 넣은 메뉴 중 같은 구역의 기본 메뉴와 이름이 같은 것 (손님 화면에는 기본 메뉴만 나온다)
-  const dupOf = (g, r) => (r.added ? g.rows.find((o) => !o.added && sameName(o.ko, r.ko)) : null);
+  // 새로 넣은 메뉴 중 기본 메뉴와 이름이 같은 것 (손님 화면에는 기본 메뉴만 나온다). 위스키는 죄별 칸 + 한정 칸을 한 묶음으로 본다
+  const poolOf = (g) => (g.gb ? model.groups.filter((x) => x.gb) : [g]);
+  const dupOf = (g, r) => (r.added ? [].concat(...poolOf(g).map((x) => x.rows)).find((o) => !o.added && sameName(o.ko, r.ko)) : null);
+  // 설명 칸에 "맛 … / 향 … / 피니시 … / 강도 … — 한 줄" 로 적어 둔 것이 data.js 의 칸들과 글자까지 같으면 true (임시로 적어 둔 것)
+  const flat = (s) => String(s || '').replace(/\s+/g, '');
+  const koOf = (v) => (typeof v === 'string' ? v : (v && v.ko) || '');
+  const restates = (about, det) => typeof about === 'string' && !!about && !!det && !!det.about && !!det.palate &&
+    flat(about) === flat('맛 ' + koOf(det.palate) + ' / 향 ' + koOf(det.nose) + ' / 피니시 ' + koOf(det.finish) +
+      ' / 강도 ' + koOf(det.strength) + ' — ' + koOf(det.about));
   function dupMessage() {
     for (const g of model.groups) for (const r of g.rows) {
       const d = dupOf(g, r);
@@ -81,6 +88,7 @@
     const d = (saved && saved.data) || {};
     const items = d.items || {};
     const m = BASE.menu;
+    let tidied = 0;   // data.js 에 들어온 것과 겹쳐서 정리한 칸 수 (들어오자마자 "저장하면 정리돼요" 안내)
     const row = (it, kind) => {
       const o = items[it.id] || {}, det = (BASE.details || {})[it.id] || {};
       const about = String((det.about && det.about.ko) || '').trim();
@@ -88,7 +96,7 @@
         id: it.id, ko: typeof o.ko === 'string' && o.ko.trim() ? o.ko : it.ko, en: it.en, kind,
         g: o.g !== undefined ? o.g : it.g || '', b: o.b !== undefined ? o.b : it.b || '', p: o.p !== undefined ? o.p : it.p || '',
         soldOut: !!o.soldOut, hidden: !!o.hidden, new: o.new !== undefined ? !!o.new : !!it.new,
-        about: typeof o.about === 'string' ? o.about : about, photo: o.photo || '',
+        about: typeof o.about === 'string' && !(restates(o.about, det) && ++tidied) ? o.about : about, photo: o.photo || '',
         base: { g: it.g || '', b: it.b || '', p: it.p || '', new: !!it.new, ko: String(it.ko || '').trim(), about, photo: det.photo || '', scene: !!det.scene }
       };
     };
@@ -101,6 +109,10 @@
     (d.extra || []).forEach((x) => {
       const g = groups.find((gr) => gr.section === x.section);
       if (!g) return;
+      // 새로 넣어 두었던 메뉴가 이제 data.js 에 같은 이름으로 들어왔으면 그 메뉴 하나로 합친다 (손님 화면과 같은 규칙).
+      // 숨겨 두었던 기본 메뉴는 다시 보이게. 가격 · 사진 · 설명은 data.js 것을 쓴다
+      const twin = [].concat(...(g.gb ? groups.filter((gr) => gr.gb) : [g]).map((gr) => gr.rows)).find((o) => !o.added && sameName(o.ko, x.ko));
+      if (twin) { twin.hidden = twin.hidden && !!x.hidden; if (x.soldOut) twin.soldOut = true; tidied++; return; }
       g.rows.push({
         id: x.id, ko: x.ko || '', en: x.en || '', added: true,
         g: x.g || '', b: x.b || '', p: x.p || '', about: (x.about && x.about.ko) || '', photo: x.photo || '',
@@ -117,7 +129,7 @@
       email: typeof si.email === 'string' ? si.email : BASE_INFO.email
     };
     return {
-      info,
+      info, tidied,
       v: saved ? saved.v : 0, at: saved ? saved.at : null,
       sigPrice: Number.isInteger(d.signaturePrice) ? d.signaturePrice : BASE.signaturePrice,
       sig: SIG.map(([k, en, ko]) => { const o = items['sig:' + k] || {}; return { k, en, ko, soldOut: !!o.soldOut, new: !!o.new }; }),
@@ -534,7 +546,10 @@
       model = build(res.body);
       $('login').hidden = true; $('editor').hidden = false; $('bar').hidden = false;
       replay($('editor'), 'entering', 1600);   // 구역들이 차례로 떠오름 (그 뒤 다시 그릴 때는 안 움직임)
-      render(); setDirty(false, dupMessage());   // 같은 이름의 메뉴가 두 개면 들어오자마자 알려 준다
+      // 같은 이름의 메뉴가 두 개면 들어오자마자 알려 준다. data.js 에 들어온 메뉴와 겹쳐서 합친 칸이 있으면 저장해서 정리하도록
+      render();
+      if (model.tidied) setDirty(true, '메뉴판에 새로 들어간 술과 겹치던 칸 ' + model.tidied + '개를 하나로 합쳤어요. 저장을 누르면 정리가 끝나요.');
+      else setDirty(false, dupMessage());
     } catch (e) { showLogin('인터넷 연결을 확인해 주세요.'); }
   }
   $('login').addEventListener('submit', (e) => { e.preventDefault(); key = $('pw').value; enter(); });

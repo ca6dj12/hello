@@ -21,7 +21,7 @@
     return;
   }
 
-  const VERSION = '2026-12-10a';
+  const VERSION = '2026-12-14a';
   const DATA = window.DS_DATA;
   const I18N = window.DS_I18N;
   const QUIZ = window.DS_QUIZ;
@@ -117,7 +117,7 @@
   // i18n.js 의 묶음(sins · drinkName · traits · aria · reactions): 지금 언어 것, 없으면 영어 것
   const pack = (name) => (I18N[lang] && I18N[lang][name]) || I18N.en[name] || {};
   // data.js · stories.js · quiz.js 의 { ko, en, zh } 에서 지금 언어의 글. 없으면 영어 → 한국어 (새로 넣은 메뉴 · 병 이름처럼 번역이 없는 것)
-  const tx = (o) => (o ? (o[lang] || o.en || o.ko || '') : '');
+  const tx = (o) => (typeof o === 'string' ? o : o ? (o[lang] || o.en || o.ko || '') : '');   // 강도 "●●○○○" 처럼 언어가 없는 글은 그대로
 
   // 문구를 한 번 떠 두고, 언어를 바꿀 때마다 둘 중 하나로 덮어쓴다 (_id = quiz.js 에 적힌 순서)
   QUESTIONS.forEach((q, i) => {
@@ -532,6 +532,13 @@
      첫 화면을 막지 않게 따로 받아 두고, 메뉴판을 열 때는 1.5초까지만 기다린다. 못 받으면 data.js 그대로. */
   const SIG_FLAGS = {};   // 시그니처 일곱 잔의 품절 · NEW: { 교: { soldOut, new } }
   const sameName = (a, b) => !!a && !!b && String(a).replace(/\s+/g, '') === String(b).replace(/\s+/g, '');
+  // 사장님이 설명 칸에 "맛 … / 향 … / 피니시 … / 강도 … — 한 줄" 로 적어 둔 것이 data.js 의 칸들과 글자까지 같으면 true.
+  // (data.js 에 그 칸들이 없을 때 임시로 적어 둔 것 — 이제는 원래 칸들을 써서 같은 말이 두 번 나오지 않게)
+  const flat = (s) => String(s || '').replace(/\s+/g, '');
+  const koOf = (v) => (typeof v === 'string' ? v : (v && v.ko) || '');
+  const restates = (about, det) => typeof about === 'string' && !!about && !!det && !!det.about && !!det.palate &&
+    flat(about) === flat('맛 ' + koOf(det.palate) + ' / 향 ' + koOf(det.nose) + ' / 피니시 ' + koOf(det.finish) +
+      ' / 강도 ' + koOf(det.strength) + ' — ' + koOf(det.about));
   const LIVE_KEYS = ['g', 'b', 'p', 'soldOut', 'hidden', 'new'];
   function applyLive(live) {
     const d = live && live.data;
@@ -547,16 +554,22 @@
       LIVE_KEYS.forEach((k) => { if (o[k] !== undefined) it[k] = o[k]; });
       // 고친 한국어 이름 · 설명. 영어 · 중국어 · 일본어 화면은 원래 번역 그대로 (번역은 따로 맞춘다)
       if (typeof o.ko === 'string' && o.ko.trim()) it.ko = o.ko;
-      editDetail(it.id, o.about, o.photo);
+      editDetail(it.id, restates(o.about, DATA.details[it.id]) ? undefined : o.about, o.photo);
     });
     Object.keys(items).forEach((id) => { if (id.indexOf('sig:') === 0) SIG_FLAGS[id.slice(4)] = items[id]; });
+    const whiskies = [].concat(...m.whisky.map((w) => w.items), m.final.items);
     (Array.isArray(d.extra) ? d.extra : []).forEach((x) => {
       const sec = String(x.section || '');
+      const isWhisky = sec === 'final' || sec.indexOf('whisky:') === 0;
       const list = sec === 'final' ? m.final.items
-        : sec.indexOf('whisky:') === 0 ? (m.whisky.find((w) => w.sin === sec.slice(7)) || {}).items
+        : isWhisky ? (m.whisky.find((w) => w.sin === sec.slice(7)) || {}).items
         : ['cocktails', 'bites', 'beverages'].includes(sec) ? m[sec] : null;
-      // 기본 메뉴(data.js)에 같은 이름이 이미 있으면 두 번 나오지 않게 건너뛴다 (관리 화면에 "삭제해 주세요" 안내가 뜬다)
-      if (!Array.isArray(list) || !x.id || list.some((it) => it.id === x.id || (!it.added && sameName(it.ko, x.ko)))) return;
+      if (!Array.isArray(list) || !x.id || list.some((it) => it.id === x.id)) return;
+      // 기본 메뉴(data.js)에 같은 이름이 이미 있으면 그 술 하나로 합친다 — 두 번 나오지 않게.
+      // 위스키는 죄별 칸 + 한정 칸을 한 묶음으로 본다. 관리 화면에서 기본 메뉴를 숨기고 같은 이름을 새로 넣어 두었던 것
+      // (2026-12-14 셰리 개편을 data.js 에 넣기 전에 먼저 올려 둔 술들)은 기본 메뉴를 다시 보이게 한다.
+      const twin = (isWhisky ? whiskies : list).find((it) => !it.added && sameName(it.ko, x.ko));
+      if (twin) { twin.hidden = !!twin.hidden && !!x.hidden; if (x.soldOut) twin.soldOut = true; return; }
       list.push({ id: x.id, ko: x.ko || x.en, en: x.en || x.ko, g: x.g, b: x.b, p: x.p,
         soldOut: x.soldOut, hidden: x.hidden, new: x.new, added: true });
       if (x.about || x.photo) DATA.details[x.id] = { kind: null, region: null, abv: null, about: x.about || null, photo: x.photo || null, scene: !!x.photo, photoCredit: null };
@@ -708,7 +721,8 @@
     box.innerHTML = '<p class="ds-note">' + esc(t('loading')) + '</p>';
     ensureStories().then(() => {
       const st = (window.DS_STORIES || {})[id];
-      box.innerHTML = st ? storyHtml(st) : '<p class="ds-note">' + esc(t('storyError')) + '</p>';
+      if (!st) { btn.remove(); box.remove(); return; }   // 아직 이야기를 쓰지 않은 술: 오류 대신 버튼을 거둔다
+      box.innerHTML = storyHtml(st);
       if (st) box.dataset.ready = '1';
       box.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }).catch(() => { box.innerHTML = '<p class="ds-note">' + esc(t('storyError')) + '</p>'; });
@@ -757,10 +771,11 @@
       (lang !== 'en' && tx(it) !== it.en ? '<p class="ds-item-ko">' + esc(tx(it)) + '</p>' : '') +
       (chips.length ? '<ul class="ds-chips">' + chips.map((c) => '<li>' + esc(c) + '</li>').join('') + '</ul>' : '') +
       '<p class="ds-about">' + esc(L(d.about)) + '</p>' +
-      noteList([[t('plate'), L(d.plate)], [t('recipe'), L(d.recipe)], [t('cask'), L(d.cask)], [t('nose'), L(d.nose)], [t('palate'), L(d.palate)], [t('finish'), L(d.finish)]]) +
+      noteList([[t('plate'), L(d.plate)], [t('recipe'), L(d.recipe)], [t('cask'), L(d.cask)], [t('nose'), L(d.nose)], [t('palate'), L(d.palate)], [t('finish'), L(d.finish)], [t('strength'), L(d.strength)]]) +
       (it.soldOut ? '<p class="ds-soldout-note">' + esc(t('soldOutNote')) + '</p>' : '') +
       (prices ? '<div class="ds-prices">' + prices + '</div>' : '') +
       ((ref.kind === 'whisky' || ref.kind === 'cocktails') && !it.added   // 사장님이 새로 넣은 메뉴는 '알아보기' 원문이 없다
+        && (!window.DS_STORIES || window.DS_STORIES[id])                  // 이야기를 이미 받았는데 이 술 것이 없으면 버튼을 그리지 않는다
         ? '<button type="button" class="ds-more" data-ds="more" data-id="' + esc(id) + '" aria-expanded="false">' +
             esc(t('learnMore')) + '<i aria-hidden="true">↓</i></button><div class="ds-story" hidden></div>'
         : '') +

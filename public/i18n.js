@@ -386,7 +386,7 @@ window.DS_I18N = {
       lockMain: '点击查看结果',
       /* 개선 레이어 문구 */
       tasteHead: '这一杯的味道',
-      aroma: '香气', taste: '口感', finish: '余韵', strength: '酒精度', price: '价格',
+      aroma: '香气', taste: '口感', finish: '余韵', strength: '强度', price: '价格',
       won: '韩元',
       pairHead: '同一种罪的威士忌',
       glass: '单杯',

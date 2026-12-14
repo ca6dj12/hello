@@ -245,7 +245,7 @@ window.DS_STORIES = {
       "ja": "ストレートで。46%なので、1〜2滴の加水で甘みがよりまろやかになります。"
     }
   },
-  "glendronach-12": {
+  "glendronach-12-sherry": {
     "history": {
       "ko": "글렌드로낙은 1826년 하이랜드 동쪽 애버딘셔에 세워진 증류소로, '셰리 위스키의 명가'로 불립니다. 12년은 페드로 히메네스와 올로로소 셰리 통에서 숙성해 달고 둥근 맛이 특징이고, 셰리 위스키를 처음 접하는 사람에게 자주 권하는 한 병입니다.",
       "en": "GlenDronach was founded in 1826 in Aberdeenshire, in the eastern Highlands, and is known as one of the great houses of sherried whisky. The 12 is matured in Pedro Ximénez and oloroso casks — sweet and round, and an often-recommended first sherried malt.",
