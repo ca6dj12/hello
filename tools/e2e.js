@@ -968,8 +968,10 @@ async function sherryLeftovers(browser, base) {
   LIVE = { v: 21, at: new Date().toISOString(), data: JSON.parse(JSON.stringify(SHERRY_V21)) }; ADMIN_POSTS.length = 0;
   const sb = { window: {} };
   require('vm').runInNewContext(fs.readFileSync(path.join(PUBLIC, 'data.js'), 'utf8'), sb);
-  const M = sb.window.DS_DATA.menu;
+  const M = sb.window.DS_DATA.menu, DET = sb.window.DS_DATA.details;
   const names = [].concat(...M.whisky.map((w) => w.items), M.final.items).map((it) => it.ko);
+  const noStrength = [].concat(...M.whisky.map((w) => w.items)).filter((it) => !/^[●○]{5}$/.test((DET[it.id] || {}).strength || '')).map((it) => it.ko);
+  check(noStrength.length === 0, 'data.js: 죄별 셰리 14병 모두 강도(●●○○○) 있음', noStrength);
   const limited = M.final.items.map((it) => it.ko);
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ko-KR' });
   const g = await ctx.newPage();
@@ -988,6 +990,12 @@ async function sherryLeftovers(browser, base) {
   check(counts.every((c) => c === 1) && names.length === 18, '손님 메뉴판: 위스키 18병이 한 번씩 (글렌알라키 15 포함)', names.filter((n, i) => counts[i] !== 1));
   check(JSON.stringify(lim.rows) === JSON.stringify(limited), '한정 네 병은 한정 칸에', lim);
   check(photoHits.length === 0, '합친 새 메뉴 칸의 사진은 부르지 않음 (data.js 병 사진)', photoHits);
+  await g.click('#dsMenu button[data-id="glendronach-12-sherry"]');
+  await g.waitForSelector('#dsItem.open', { timeout: 3000 });
+  const gd = await g.evaluate(() => ({ about: (document.querySelector('#dsItem .ds-about') || {}).textContent || '',
+    notes: [...document.querySelectorAll('#dsItem .ds-notes dd')].map((x) => x.textContent) }));
+  check(gd.notes.includes('●●●○○') && gd.about === '꾸덕한 셰리 본연의 깊이가 당기는 두 번째 잔', '글렌드로낙 12: 강도 ●●●○○ · 개편 설명', gd);
+  await g.goBack(); await g.waitForTimeout(300);
   await g.click('#dsMenu button[data-id="macallan-18"]');
   await g.waitForSelector('#dsItem.open', { timeout: 3000 });
   const d = await g.evaluate(() => ({ about: (document.querySelector('#dsItem .ds-about') || {}).textContent || '',

@@ -956,54 +956,6 @@ window.DS_DATA = {
       "photo": "img/menu/glenallachie-15.webp",
       "photoCredit": null
     },
-    "glendronach-12": {
-      "kind": {
-        "ko": "스카치 싱글 몰트",
-        "en": "Single malt Scotch",
-        "zh": "单一麦芽苏格兰威士忌",
-        "ja": "シングルモルト・スコッチ"
-      },
-      "region": {
-        "ko": "스코틀랜드 하이랜드",
-        "en": "Highlands, Scotland",
-        "zh": "苏格兰高地",
-        "ja": "スコットランド・ハイランド"
-      },
-      "abv": "43%",
-      "cask": {
-        "ko": "페드로 히메네스 · 올로로소 셰리",
-        "en": "Pedro Ximénez and Oloroso sherry",
-        "zh": "Pedro Ximénez (PX) · Oloroso 雪莉桶",
-        "ja": "ペドロ・ヒメネス（PX） · オロロソ・シェリー樽"
-      },
-      "about": {
-        "ko": "꾸덕한 셰리 본연의 깊이가 당기는 두 번째 잔",
-        "en": "Rich, classic sherry depth for your second glass",
-        "zh": "浓郁雪莉本真的深度，让人想再来一杯",
-        "ja": "濃厚なシェリー本来の深みが誘う二杯目"
-      },
-      "nose": {
-        "ko": "체리·다크초콜릿",
-        "en": "Cherry · dark chocolate",
-        "zh": "樱桃、黑巧克力",
-        "ja": "チェリー、ダークチョコレート"
-      },
-      "palate": {
-        "ko": "진한 셰리·시나몬",
-        "en": "Rich sherry · cinnamon",
-        "zh": "浓郁的雪莉、肉桂",
-        "ja": "濃厚なシェリー、シナモン"
-      },
-      "finish": {
-        "ko": "달콤한 다크초콜릿",
-        "en": "Sweet dark chocolate",
-        "zh": "甜美的黑巧克力",
-        "ja": "甘いダークチョコレート"
-      },
-      "strength": "●●●○○",
-      "photo": "img/menu/glendronach-12.webp",
-      "photoCredit": null
-    },
     "glenmorangie-nectar-dor": {
       "kind": {
         "ko": "스카치 싱글 몰트",
@@ -1589,33 +1541,34 @@ window.DS_DATA = {
       "cask": {
         "ko": "페드로 히메네스 · 올로로소 셰리",
         "en": "Pedro Ximénez and Oloroso sherry",
-        "zh": "PX · Oloroso 雪莉桶",
-        "ja": "PX · オロロソ・シェリー樽"
+        "zh": "Pedro Ximénez (PX) · Oloroso 雪莉桶",
+        "ja": "ペドロ・ヒメネス（PX） · オロロソ・シェリー樽"
       },
       "about": {
-        "ko": "진하고 달콤한 셰리. 2차 한 잔으로 가장 무난한 선택입니다.",
-        "en": "Rich and sweet. The safest second glass of the night.",
-        "zh": "浓郁甜美。第二杯最稳妥的选择。",
-        "ja": "濃厚で甘いシェリー。2杯目にいちばん無難な一杯。"
+        "ko": "꾸덕한 셰리 본연의 깊이가 당기는 두 번째 잔",
+        "en": "Rich, classic sherry depth for your second glass",
+        "zh": "浓郁雪莉本真的深度，让人想再来一杯",
+        "ja": "濃厚なシェリー本来の深みが誘う二杯目"
       },
       "nose": {
-        "ko": "건포도 · 체리 · 초콜릿",
-        "en": "Raisin, cherry, chocolate",
-        "zh": "葡萄干、樱桃、巧克力",
-        "ja": "レーズン、チェリー、チョコレート"
+        "ko": "체리·다크초콜릿",
+        "en": "Cherry · dark chocolate",
+        "zh": "樱桃、黑巧克力",
+        "ja": "チェリー、ダークチョコレート"
       },
       "palate": {
-        "ko": "말린 과일 · 진한 셰리 · 시나몬",
-        "en": "Dried fruit, rich sherry, cinnamon",
-        "zh": "果干、浓郁雪莉、肉桂",
-        "ja": "ドライフルーツ、濃厚シェリー、シナモン"
+        "ko": "진한 셰리·시나몬",
+        "en": "Rich sherry · cinnamon",
+        "zh": "浓郁的雪莉、肉桂",
+        "ja": "濃厚なシェリー、シナモン"
       },
       "finish": {
-        "ko": "다크초콜릿 · 스파이스 · 달콤한 여운",
-        "en": "Dark chocolate, spice, sweet finish",
-        "zh": "黑巧克力、香料、甜美的余韵",
-        "ja": "ダークチョコレート、スパイス、甘い余韻"
+        "ko": "달콤한 다크초콜릿",
+        "en": "Sweet dark chocolate",
+        "zh": "甜美的黑巧克力",
+        "ja": "甘いダークチョコレート"
       },
+      "strength": "●●●○○",
       "pick": {
         "ko": "2차 한 잔으로 가장 무난",
         "en": "The safest second glass",
